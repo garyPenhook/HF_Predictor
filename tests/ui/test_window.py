@@ -353,7 +353,7 @@ def test_engine_failure_is_shown_and_can_be_reported(window, engine, tmp_path, m
     assert window.report_button.isVisible()
     target = tmp_path / "report.zip"
     monkeypatch.setattr(
-        "hfpredictor.ui.main_window.QFileDialog.getSaveFileName", lambda *a: (str(target), "")
+        "hfpredictor.ui.main_window.ask_save_name", lambda *a: str(target)
     )
     window.report_button.click()
     assert target.stat().st_size > 0
@@ -423,7 +423,7 @@ def test_sunspots_show_both_numbers(window):
     window.inputs.month.setCurrentIndex(11)
     assert window.inputs.sunspot_label.text().startswith("Sunspots: 81 (57 used)")
     set_path(window)
-    assert window.inputs.request().sunspots == 56.6
+    assert window.inputs.request().sunspots == 57
     window.inputs.year.setValue(2060)
     with pytest.raises(ValueError, match="Type one"):
         window.inputs.request()

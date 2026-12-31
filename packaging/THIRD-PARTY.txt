@@ -19,6 +19,13 @@ Python
     https://docs.python.org/3/license.html, which also lists the licences of
     the libraries supplied with Python, such as OpenSSL.
 
+Pillow
+    Copyright Jeffrey A. Clark and contributors, under the MIT-CMU licence:
+    https://github.com/python-pillow/Pillow/blob/main/LICENSE
+
+Map outlines
+    Natural Earth, public domain: https://www.naturalearthdata.com
+
 PyInstaller start program
     GNU GPL version 2 or later, with an exception that allows its use in any
     program: https://pyinstaller.org/en/stable/license.html

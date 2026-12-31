@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
@@ -10,8 +11,11 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from hfpredictor.app_paths import find_engine
 from hfpredictor.data.places import load_places
 from hfpredictor.engine.circuit import predict_circuit
+from hfpredictor.engine.coverage import map_key, read_map, run_map
 from hfpredictor.engine.runner import EngineError, EngineRunner, clean_old_jobs
+from hfpredictor.model.coverage import CoverageMap, MapRequest
 from hfpredictor.model.location import parse_grid
+from hfpredictor.service.map_store import MapStore
 from hfpredictor.ui.location_input import Entry
 from hfpredictor.ui.main_window import TITLE, MainWindow
 from hfpredictor.ui.settings_store import SettingsStore
@@ -56,11 +60,27 @@ def main() -> int:
             QMessageBox.critical(None, TITLE, str(error))
         return 1
     clean_old_jobs(jobs)
+    store = MapStore(cache / "maps")
+    threading.Thread(target=store.tidy, daemon=True).start()
+
+    def map_work(request: MapRequest, cancel: threading.Event) -> CoverageMap:
+        key = map_key(runner, request)
+        saved = store.get(key)
+        if saved is not None:
+            try:
+                return read_map(saved, request)
+            except ValueError:
+                pass  # damaged, so calculate it again
+        text = run_map(runner, request, cancel)
+        store.put(key, text)
+        return read_map(text, request)
+
     window = MainWindow(
         lambda request, cancel: predict_circuit(runner, request, cancel),
         places,
         SettingsStore(settings / "settings.json"),
         settings / "sunspots.json",
+        map_work=map_work,
     )
     window.show()
     if args.self_test:
@@ -88,8 +108,13 @@ def _self_test(app: QApplication, window: MainWindow, folder: Path) -> int:
 
     def look() -> None:
         if window.chart.result is not None and not window.chart.stale:
-            window.grab().save(str(folder / "circuit.png"))
-            app.exit(0)
+            coverage = window.coverage
+            if window.tabs.currentWidget() is not coverage:
+                window.grab().save(str(folder / "circuit.png"))
+                window.tabs.setCurrentWidget(coverage)
+            elif coverage.map.result is not None and not coverage.map.stale:
+                window.grab().save(str(folder / "map.png"))
+                app.exit(0)
 
     check.timeout.connect(look)
     check.start()

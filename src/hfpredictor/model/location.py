@@ -113,3 +113,13 @@ def distance_km(one: Location, two: Location) -> float:
     half_lon = math.radians(two.longitude - one.longitude) / 2
     a = math.sin(half_lat) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(half_lon) ** 2
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(min(1.0, a)))
+
+
+def initial_bearing(start: Location, end: Location, long_path: bool) -> float:
+    """Degrees from north at the start, to one decimal."""
+    lat1, lat2 = math.radians(start.latitude), math.radians(end.latitude)
+    turn = math.radians(end.longitude - start.longitude)
+    y = math.sin(turn) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(turn)
+    # Rounded here so that 359.96 becomes 0.0 and not 360.0.
+    return round(math.degrees(math.atan2(y, x)) + (180 if long_path else 0), 1) % 360

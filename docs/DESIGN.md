@@ -1,6 +1,6 @@
 # HF Predictor: design plan
 
-Date: 2026-12-31. Status: draft for review. No application code exists yet.
+Date: 2026-12-31. Status: draft for review. Stages 0 to 2 are built.
 
 "HF Predictor" is a working name. It is used only in the folder name and the window title until a final name is chosen.
 
@@ -289,12 +289,31 @@ Model, input writer, runner, circuit reader, Circuit tab, places, sunspots, sett
 Map jobs, cache, both directions, animation, two projections, export.
 **Done when:** the current hour appears in about a second for one frequency on this PC; changing an input during a run never leaves an old map on screen; map values match the Circuit tab at the same place, within the engine's rounding.
 
+**Found while building:**
+
+- The engine takes only whole numbers for sunspots and required SNR in maps. Both tabs now use whole numbers, so that they agree.
+- In "Where am I heard?" maps, the engine pointed every receiving antenna in the world the same way. In "What can I hear?" maps by the long path, it pointed transmitters along the short path. Both are corrected in our copy of the engine, see `engine/SOURCE.md`.
+- A grid point is every 6 degrees of longitude and 3 of latitude. The numbers shown when hovering are those of the nearest one.
+
 ### Stage 2b: MUF now
 
 A second line on the lower Circuit chart: the usable frequency on this path today, from live measurements of the ionosphere, beside VOACAP's monthly one. It never changes VOACAP's numbers. Like space weather (section 4.5), it is fetched only when asked, shows its own time, and disappears when old.
 
 **First:** find a source whose terms allow use in another program, such as KC2G's maps or the GIRO stations, or ask its owner. Without permission this stage is dropped.
 **Done when:** the source and its terms are written down here; the line agrees with the source's own figures at the same place and time; without internet the Circuit tab works as before.
+
+### Stage 2c: heard lately (Reverse Beacon Network)
+
+About 300 receivers worldwide report the CW signals they hear, 440,000 on 29 December 2026. A mark on the Circuit chart shows the bands and hours at which signals really were heard between the areas around both ends, on how many of the last days, beside the prediction for them.
+
+- RBN's "db" value is not a signal-to-noise ratio: it compares a 50 Hz slice with everything in up to 200 kHz, scaled to 500 Hz. It falls when a band is busy. So it is never put into VOACAP or compared with its SNR; only "heard" is used.
+- Not heard does not mean closed: perhaps nobody was sending or listening. The chart shows "heard" or nothing, never "closed".
+- Source: the daily files, about 4 MB each. RBN says its data are "freely available for study and analysis" and asks for ideas and results in return. It asks end users not to connect to its live feed, so that is not used.
+- Fetched only when asked. Call signs are not kept, only counts by area, band and hour.
+- The files name each station's country, not its position. Receiver positions need a source first.
+
+**Also:** the NCDXF beacons are in the same files, 12,861 reports on that day. Their positions and power are published, so they can test VOACAP itself on known paths.
+**Done when:** counts agree with a direct count from the day file; a path with no reports looks exactly as before; the beacon test is written down here.
 
 ### Stage 3: group chart
 
@@ -367,6 +386,7 @@ If no volunteer is found, the Windows version is released marked "beta" and the 
 - FT8 and WSPR requirements: <https://voacap.blogspot.com/2018/04>
 - Sunspot scaling: ITU-R P.371-9, <https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.371-9-202308-I!!PDF-E.pdf>; SILSO, <https://www.sidc.be/SILSO/newdataset>
 - Live ionosphere maps, possible source: <https://hamsci.org/sites/default/files/publications/2021_HamSCI/20210320_1700z-Andrew_Rodland_KC2G.pdf>
+- Reverse Beacon Network: data, <https://www.reversebeacon.net/raw_data/>; live feed, <https://www.reversebeacon.net/pages/Telnet+servers+30>; meaning of its signal value, <https://github.com/N7DR/rbn-analysis>
 - Space weather: <https://services.swpc.noaa.gov/text/wwv.txt>, <https://services.swpc.noaa.gov/products/noaa-scales.json>; effects on HF, <https://www.spaceweather.gov/noaa-scales-explanation>
 - Sunspot predictions: <https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json>
 - Broadcast schedules: <http://www.eibispace.de/dx/README.TXT>

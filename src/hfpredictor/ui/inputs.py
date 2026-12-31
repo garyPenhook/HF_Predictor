@@ -3,6 +3,7 @@
 import calendar
 import enum
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from PySide6.QtCore import QEvent, Qt, Signal
@@ -34,7 +35,8 @@ from hfpredictor.model.circuit import (
     CircuitRequest,
     Ground,
 )
-from hfpredictor.model.location import Location
+from hfpredictor.model.coverage import DIRECTIONAL, Direction, MapRequest
+from hfpredictor.model.location import Location, initial_bearing
 from hfpredictor.ui.antenna_input import AntennaInput
 from hfpredictor.ui.location_input import Entry, LocationInput, SavedPlaces
 
@@ -107,7 +109,7 @@ class InputPanel(QWidget):
         self.radio_mode = QComboBox()
         for mode in MODES:
             self.radio_mode.addItem(mode.name, mode.required_snr)
-        self.required_snr = QDoubleSpinBox(minimum=-30, maximum=99, value=24, decimals=1)
+        self.required_snr = QSpinBox(minimum=-30, maximum=99, value=24)
         self.required_snr.setSuffix(" dB in 1 Hz")
         self.bands = QComboBox()
         for choice in Frequencies:
@@ -220,8 +222,8 @@ class InputPanel(QWidget):
             receiver=end,
             month=self.month.currentIndex() + 1,
             year=self.year.value(),
-            sunspots=round(sunspots * self.scale.currentData(), 1),
-            bands=self._chosen_bands(),
+            sunspots=round(sunspots * self.scale.currentData()),
+            bands=self.chosen_bands(),
             transmit_antenna=self.transmit_antenna.antenna(),
             receive_antenna=self.receive_antenna.antenna(),
             power_kw=self.power.value() / 1000,
@@ -233,7 +235,63 @@ class InputPanel(QWidget):
             ground=self.ground.currentData(),
         )
 
-    def _chosen_bands(self) -> tuple[Band, ...]:
+    def _map_ends(self, direction: Direction) -> tuple[LocationInput, LocationInput]:
+        """Your end of the path, and the other one.
+
+        A listener hears from the other side: their own end is the receiver.
+        """
+        if self.listener is Listener.SWL and direction is Direction.HEAR:
+            return self.end, self.start
+        return self.start, self.end
+
+    def other_end(self, direction: Direction) -> Location | None:
+        return self._map_ends(direction)[1].location()
+
+    def set_other_end(self, direction: Direction, location: Location) -> None:
+        """A place clicked on the map."""
+        self._map_ends(direction)[1].set_location(location, Entry.COORDINATES)
+
+    def map_request(self, direction: Direction, band: Band, hour: int) -> MapRequest:
+        """One map. Raises ValueError with what is missing."""
+        own, other = self._map_ends(direction)
+        station = own.location()
+        if station is None:
+            raise ValueError(f'"{own.title.text()}" needs a location')
+        sunspots = self._sunspot_number()
+        if sunspots is None:
+            raise ValueError("There is no predicted sunspot number for this month. Type one")
+        heard = direction is Direction.HEARD
+        transmit, receive = self.transmit_antenna.antenna(), self.receive_antenna.antenna()
+        mine = transmit if heard else receive
+        if mine.kind in DIRECTIONAL and mine.bearing is None:
+            if other.location() is None:
+                raise ValueError("Click the map to choose where your antenna points")
+            bearing = initial_bearing(station, other.location(), self.path.currentData())
+            mine = replace(mine, bearing=bearing)
+        if heard:
+            transmit = mine
+        else:  # the engine always points distant transmitters at you
+            transmit, receive = replace(transmit, bearing=None), mine
+        return MapRequest(
+            direction=direction,
+            # The name does not affect the map.
+            station=Location(station.latitude, station.longitude),
+            hour=hour,
+            band=band,
+            month=self.month.currentIndex() + 1,
+            sunspots=round(sunspots * self.scale.currentData()),
+            transmit_antenna=transmit,
+            receive_antenna=receive,
+            power_kw=self.power.value() / 1000,
+            required_snr=self.required_snr.value(),
+            noise=self.noise.value(),
+            minimum_angle=self.minimum_angle.value(),
+            required_reliability=self.reliability.value(),
+            long_path=self.path.currentData(),
+            ground=self.ground.currentData(),
+        )
+
+    def chosen_bands(self) -> tuple[Band, ...]:
         match self.bands.currentData():
             case Frequencies.HAM:
                 return HAM_BANDS
@@ -306,14 +364,14 @@ class InputPanel(QWidget):
         if listener is Listener.SWL:
             state |= {
                 "start": None, "end": state["start"], "mode": "AM broadcast",
-                "required_snr": 67.0, "power": 100_000.0, "bands": "BROADCAST",
+                "required_snr": 67, "power": 100_000.0, "bands": "BROADCAST",
                 "transmit_antenna": _antenna_state(Antenna(AntennaKind.BROADCAST)),
                 "receive_antenna": _antenna_state(Antenna(AntennaKind.WHIP)),
             }  # fmt: skip
         else:
             state |= {
                 "start": state["end"], "end": None, "mode": "CW",
-                "required_snr": 24.0, "power": 100.0, "bands": "HAM",
+                "required_snr": 24, "power": 100.0, "bands": "HAM",
                 "transmit_antenna": _antenna_state(Antenna(AntennaKind.DIPOLE)),
                 "receive_antenna": _antenna_state(Antenna(AntennaKind.DIPOLE)),
             }  # fmt: skip
@@ -369,7 +427,7 @@ class InputPanel(QWidget):
             "end": lambda v: _restore_location(self.end, v),
             "long_path": lambda v: select(self.path, self.path.findData(bool(v))),
             "mode": lambda v: select(self.radio_mode, self.radio_mode.findText(v)),
-            "required_snr": self.required_snr.setValue,
+            "required_snr": lambda v: self.required_snr.setValue(round(v)),
             "power": self.power.setValue,
             "bands": lambda v: select(self.bands, self.bands.findData(Frequencies[v])),
             "typed_bands": self.typed_bands.setText,

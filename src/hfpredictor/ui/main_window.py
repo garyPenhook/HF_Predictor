@@ -1,6 +1,7 @@
 """The program's window."""
 
 import calendar
+import os
 import shutil
 import threading
 from collections.abc import Callable
@@ -10,7 +11,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -34,6 +34,7 @@ from hfpredictor.model.location import Location, format_coordinates
 from hfpredictor.service.predictor import Answer, LatestOnly
 from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
 from hfpredictor.ui.choice_button import ChoiceButton
+from hfpredictor.ui.coverage_tab import CoverageTab, MapWork
 from hfpredictor.ui.inputs import (
     InputPanel,
     Listener,
@@ -41,6 +42,7 @@ from hfpredictor.ui.inputs import (
     location_to_state,
 )
 from hfpredictor.ui.location_input import SavedPlaces
+from hfpredictor.ui.save_dialog import ask_save_name
 from hfpredictor.ui.settings_store import SettingsStore
 from hfpredictor.ui.space_weather_bar import SpaceWeatherBar
 
@@ -62,6 +64,7 @@ class MainWindow(QMainWindow):
         store: SettingsStore,
         sunspot_file: Path,
         update: Callable[[Path], SunspotTable] = update_sunspots,
+        map_work: MapWork | None = None,
         fetch_weather: Callable[[], SpaceWeather] = fetch_space_weather,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
@@ -79,7 +82,8 @@ class MainWindow(QMainWindow):
         self.chart = BandChart()
         self.muf_chart = MufChart()
         self.space_weather = SpaceWeatherBar(clock, fetch_weather)
-        self._arrange()
+        self.coverage: CoverageTab | None = None
+        self._arrange(map_work)
 
         self._service = LatestOnly(work, self._answered.emit)
         self._pause = QTimer(self, singleShot=True, interval=TYPING_PAUSE_MS)
@@ -95,10 +99,14 @@ class MainWindow(QMainWindow):
         self.inputs.update_sunspots.connect(self._start_update)
         self.saved.on_change(self._save_pause.start)
         self.space_weather.changed.connect(self._save_pause.start)
+        if self.coverage is not None:
+            self.coverage.changed.connect(self._save_pause.start)
         self.chart.selected.connect(lambda hour, band: self._show_selection())
 
         if isinstance(state.get("inputs"), dict):
             self.inputs.restore(state["inputs"])
+        if self.coverage is not None:
+            self.coverage.restore(state.get("coverage"))
         swl = self.inputs.listener is Listener.SWL
         (self.swl_button if swl else self.ham_button).setChecked(True)
         self.resize(1180, 780)
@@ -114,7 +122,7 @@ class MainWindow(QMainWindow):
 
     # Layout
 
-    def _arrange(self) -> None:
+    def _arrange(self, map_work: MapWork | None) -> None:
         self.ham_button = ChoiceButton("Ham")
         self.swl_button = ChoiceButton("SWL")
         self.swl_button.setToolTip("Shortwave listener")
@@ -148,6 +156,9 @@ class MainWindow(QMainWindow):
         circuit.viewport().setAutoFillBackground(False)
         circuit.widget().setAutoFillBackground(False)
         self.tabs.addTab(circuit, "Circuit")
+        if map_work is not None:
+            self.coverage = CoverageTab(self.inputs, map_work, max(1, (os.cpu_count() or 2) - 1))
+            self.tabs.addTab(self.coverage, "Coverage map")
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self.tabs)
@@ -364,13 +375,15 @@ class MainWindow(QMainWindow):
         self.chart.set_now(hour)
         self.muf_chart.set_now(hour)
         self.space_weather.show_state()
+        if self.coverage is not None:
+            self.coverage.set_now(hour)
         self._show_selection()
 
     def _save_report(self) -> None:
         if self._failed_job is None:
             return
-        chosen, _ = QFileDialog.getSaveFileName(
-            self, "Save problem report", str(Path.home() / "hf-predictor-problem.zip"), "Zip (*.zip)"
+        chosen = ask_save_name(
+            self, "Save problem report", "hf-predictor-problem.zip", "Zip (*.zip)"
         )
         if not chosen:
             return
@@ -414,6 +427,7 @@ class MainWindow(QMainWindow):
                 {
                     "inputs": self.inputs.state(),
                     "saved": [location_to_state(place) for place in self.saved.own],
+                    "coverage": self.coverage.state() if self.coverage else None,
                     "space_weather": self.space_weather.keep.isChecked(),
                     "size": [self.width(), self.height()],
                 }
@@ -426,6 +440,8 @@ class MainWindow(QMainWindow):
         self._minute.stop()
         self.space_weather.stop()
         self._save()
+        if self.coverage is not None:
+            self.coverage.close_service()
         self._service.close()
         super().closeEvent(event)
 

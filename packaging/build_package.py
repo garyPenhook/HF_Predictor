@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 ENGINE = ROOT / "build" / "engine" / ("windows" if WINDOWS else "linux")
 PROGRAM = "hf-predictor.exe" if WINDOWS else "hf-predictor"
-DATA = ROOT / "src" / "hfpredictor" / "data" / "sunspots.json"
+UNUSED = ("numpy", "tkinter", "PIL._avif", "PIL._webp", "PIL._imagingcms", "PIL._imagingtk")
+DATA = sorted((ROOT / "src" / "hfpredictor" / "data").glob("*.json"))
 
 
 def build() -> Path:
@@ -31,7 +32,9 @@ def build() -> Path:
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
             "--name", "hf-predictor",
             "--paths", str(ROOT / "src"),
-            "--add-data", f"{DATA}{os.pathsep}hfpredictor/data",
+            # Pillow offers these; saving a GIF needs none of them.
+            *(f"--exclude-module={name}" for name in UNUSED),
+            *(f"--add-data={file}{os.pathsep}hfpredictor/data" for file in DATA),
             "--distpath", str(ROOT / "dist"),
             "--workpath", str(ROOT / "build" / "pyinstaller"),
             "--specpath", str(ROOT / "build" / "pyinstaller"),
@@ -63,7 +66,8 @@ def test(package: Path) -> None:
         print(f"Self-test of the package: {text}")
         if done.returncode != 0 or text != "passed":
             sys.exit(f"The package does not work (code {done.returncode})")
-        shutil.copy(out / "circuit.png", ROOT / "dist" / "circuit.png")
+        for picture in out.glob("*.png"):
+            shutil.copy(picture, ROOT / "dist")
 
 
 def main() -> None:

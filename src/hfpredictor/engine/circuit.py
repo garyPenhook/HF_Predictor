@@ -7,7 +7,7 @@ import threading
 from hfpredictor.engine.deck import antenna_files, circuit_deck
 from hfpredictor.engine.runner import EngineJob, EngineRunner, RunKind
 from hfpredictor.model.circuit import Cell, CircuitRequest, CircuitResult
-from hfpredictor.model.location import Location
+from hfpredictor.model.location import initial_bearing
 
 _ROWS = {
     "MODE": "mode",
@@ -31,8 +31,8 @@ def predict_circuit(
     runner: EngineRunner, request: CircuitRequest, cancel: threading.Event | None = None
 ) -> CircuitResult:
     bearings = (
-        _bearing(request.transmitter, request.receiver, request.long_path),
-        _bearing(request.receiver, request.transmitter, request.long_path),
+        initial_bearing(request.transmitter, request.receiver, request.long_path),
+        initial_bearing(request.receiver, request.transmitter, request.long_path),
     )
     job = EngineJob(
         RunKind.CIRCUIT,
@@ -111,12 +111,3 @@ def _number(text: str) -> float:
     if not math.isfinite(value):
         raise ValueError(f"unusable number {text}")
     return value
-
-
-def _bearing(start: Location, end: Location, long_path: bool) -> float:
-    lat1, lat2 = math.radians(start.latitude), math.radians(end.latitude)
-    turn = math.radians(end.longitude - start.longitude)
-    y = math.sin(turn) * math.cos(lat2)
-    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(turn)
-    # Rounded here so that 359.96 becomes 0.0 and not 360.0.
-    return round(math.degrees(math.atan2(y, x)) + (180 if long_path else 0), 1) % 360

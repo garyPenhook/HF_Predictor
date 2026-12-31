@@ -1,6 +1,7 @@
 """Write VOACAP's fixed-width input."""
 
 from hfpredictor.model.circuit import Antenna, AntennaKind, CircuitRequest, Ground
+from hfpredictor.model.coverage import GRID, Direction, MapRequest
 from hfpredictor.model.location import Location
 
 TRANSMIT_FILE = "tx.voa"
@@ -41,7 +42,7 @@ def circuit_deck(request: CircuitRequest, bearings: tuple[float, float]) -> str:
     return "\n".join(cards) + "\n"
 
 
-def antenna_files(request: CircuitRequest) -> dict[str, str]:
+def antenna_files(request: CircuitRequest | MapRequest) -> dict[str, str]:
     """Antenna files this request needs in its own folder."""
     files = {}
     for name, antenna in (
@@ -53,11 +54,67 @@ def antenna_files(request: CircuitRequest) -> dict[str, str]:
     return files
 
 
+def map_deck(request: MapRequest) -> str:
+    """Input for one world map. The columns differ from the circuit cards."""
+    heard = request.direction is Direction.HEARD
+    end = "Transmit" if heard else "Receive "
+    place = _map_position(request.station)
+    path = "Long" if request.long_path else "Short"
+    transmit, receive = request.transmit_antenna, request.receive_antenna
+    # Antennas at the points of the map: a negative direction points receivers at
+    # the station (our change in gain.for). Transmitters always point at it.
+    transmit_beam = (transmit.bearing or 0.0) if heard else 0.0
+    receive_beam = -1.0 if receive.bearing is None else receive.bearing
+    system = (
+        f"{request.noise:5d}{_fixed(request.minimum_angle, 10, 3)}"
+        f"{request.required_reliability:5d}{request.required_snr:5d}"
+        f"{_fixed(3, 10, 3)}{_fixed(0.1, 10, 3)}"
+    )
+    lines = [
+        "Model    :VOACAP",
+        "Colors   :Black    :Blue     :Ignore   :Ignore   :Red      :Black with shading",
+        "Cities   :Receive.cty",
+        "Nparms   :    1",
+        "Parameter:SNR      0",
+        f"{end} :{place}{'STATION':<20} {path}",
+        f"Pcenter  :{place}{'STATION':<20}",
+        "Area     :    -180.0     180.0     -90.0      90.0",
+        f"Gridsize :{GRID:5d}    1",
+        "Method   :   30",
+        "Coeffs   :CCIR",
+        # One setting and eight empty ones. No day, as for circuits.
+        "Months   :" + _fixed(request.month, 7, 2) + "   0.00" * 8,
+        f"Ssns     :{request.sunspots:7d}" + "      0" * 8,
+        f"Hours    :{request.hour or 24:7d}" + "      0" * 8,
+        "Freqs    :" + _fixed(request.band.frequency, 7, 3) + "  0.000" * 8,
+        f"System   :{system}",
+        "Fprob    : 1.00 1.00 1.00 0.00",
+        f"Rec Ants :[{_SUPPLIED.get(receive.kind, f'./{RECEIVE_FILE}'):<21}]  gain="
+        f"{_fixed(_card_gain(receive), 6, 1)}{_fixed(receive_beam, 6, 1)}",
+        f"Tx Ants  :[{_SUPPLIED.get(transmit.kind, f'./{TRANSMIT_FILE}'):<21}]"
+        f"{_fixed(_card_gain(transmit), 7, 3)}{_fixed(transmit_beam, 6, 1)} "
+        f"{_fixed(request.power_kw, 10, 4)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _map_position(location: Location) -> str:
+    latitude, longitude = round(location.latitude, 2), round(location.longitude, 2)
+    return (
+        f"{_fixed(abs(latitude), 6, 2)}{'N' if latitude >= 0 else 'S'}   "
+        f"{_fixed(abs(longitude), 6, 2)}{'E' if longitude >= 0 else 'W'}   "
+    )
+
+
+def _card_gain(antenna: Antenna) -> float:
+    """The engine takes a fixed gain from here, not from the antenna file."""
+    return antenna.gain_dbi if antenna.kind is AntennaKind.FIXED else 0.0
+
+
 def _antenna_card(end: int, antenna: Antenna, bearing: float, power_kw: float) -> str:
     own_file = TRANSMIT_FILE if end == 1 else RECEIVE_FILE
     file = _SUPPLIED.get(antenna.kind, f"./{own_file}")
-    # The engine takes a fixed gain from here, not from the antenna file.
-    gain = antenna.gain_dbi if antenna.kind is AntennaKind.FIXED else 0.0
+    gain = _card_gain(antenna)
     beam = bearing if antenna.bearing is None else antenna.bearing
     last = power_kw if end == 1 else gain
     return (

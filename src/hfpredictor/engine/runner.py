@@ -6,6 +6,7 @@ folder, closed keyboard input, a time limit, and checks on what came back.
 """
 
 import enum
+import hashlib
 import os
 import shutil
 import subprocess
@@ -74,6 +75,7 @@ class EngineJob:
     check: Callable[[tuple[str, ...]], None]
     maps: int = 1
     files: Mapping[str, str] = field(default_factory=dict)  # extra files, by name
+    background: bool = False  # give way to everything else on the computer
 
     def __post_init__(self) -> None:
         limit = 1 if self.kind is RunKind.CIRCUIT else MAX_MAPS
@@ -91,6 +93,12 @@ class EngineRunner:
             jobs_root.mkdir(parents=True, exist_ok=True)
             self._jobs_root = jobs_root.resolve()
             self._data = _data_argument(install.data.resolve(), self._jobs_root)
+            # The version file covers the data only, so the program is added.
+            self.fingerprint = (
+                (install.data / "engine-version.txt").read_text(encoding="ascii").strip()
+                + "-"
+                + hashlib.sha256(install.executable.read_bytes()).hexdigest()
+            )
         except OSError as error:
             raise EngineStartError(f"Cannot prepare the engine folders: {error}") from error
 
@@ -116,7 +124,7 @@ class EngineRunner:
                 (job_dir / name).write_bytes(content)
             (job_dir / deck_name).write_bytes(deck)
             command = [*self._program, "-s", "--run-dir=.", self._data, *arguments]
-            self._execute(job_dir, command, cancel or threading.Event())
+            self._execute(job_dir, command, cancel or threading.Event(), job.background)
             results = tuple(_read_output(job_dir, name) for name in outputs)
         except EngineCancelled:
             shutil.rmtree(job_dir, ignore_errors=True)
@@ -131,19 +139,29 @@ class EngineRunner:
         shutil.rmtree(job_dir, ignore_errors=True)
         return results
 
-    def _execute(self, job_dir: Path, command: list[str], cancel: threading.Event) -> None:
+    def _execute(
+        self, job_dir: Path, command: list[str], cancel: threading.Event, background: bool
+    ) -> None:
         with open(job_dir / MESSAGES, "wb") as messages, open(job_dir / ERRORS, "wb") as errors:
             if cancel.is_set():
                 raise EngineCancelled("The run was cancelled")
+            # Without this a console window flashes up on Windows.
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if background:
+                flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
             process = subprocess.Popen(
                 command,
                 cwd=job_dir,
                 stdin=subprocess.DEVNULL,
                 stdout=messages,
                 stderr=errors,
-                # Without this a console window flashes up on Windows.
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                creationflags=flags,
             )
+            if background and hasattr(os, "setpriority"):
+                try:
+                    os.setpriority(os.PRIO_PROCESS, process.pid, 10)
+                except OSError:
+                    pass  # finished already
             deadline = time.monotonic() + self._timeout
             try:
                 while True:
