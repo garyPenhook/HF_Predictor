@@ -1,10 +1,19 @@
 # HF Predictor
 
+[![Tests](https://github.com/garyPenhook/HF_Predictor/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/garyPenhook/HF_Predictor/actions/workflows/tests.yml)
+[![Licence](https://img.shields.io/github/license/garyPenhook/HF_Predictor?label=licence)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
+![Linux and Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
+[![Last commit](https://img.shields.io/github/last-commit/garyPenhook/HF_Predictor)](https://github.com/garyPenhook/HF_Predictor/commits/main)
+[![Open issues](https://img.shields.io/github/issues/garyPenhook/HF_Predictor)](https://github.com/garyPenhook/HF_Predictor/issues)
+
 Shows when and where shortwave radio paths open, for hams and shortwave listeners, on Windows and Linux. Predictions come from VOACAP.
 
 **Status:** stage 1 of the [design](docs/DESIGN.md). The Circuit tab works: enter both ends of a path and read which bands open at which hour. Maps come next.
 
 Each end of the path can be a place (country, call sign prefix, city or broadcast site), a grid square of 2, 4 or 6 characters, or coordinates. Any location can be saved under a name.
+
+![The Circuit tab, showing which bands open at which hour from Connecticut to Munich](docs/images/circuit.png)
 
 ## Licence
 

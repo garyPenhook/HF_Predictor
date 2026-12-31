@@ -42,7 +42,7 @@ jobs:
       - name: Build the package and start it (Windows)
         if: runner.os == 'Windows'
         run: python packaging/build_package.py --test --archive
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hf-predictor-${{ runner.os }}
           path: |

@@ -41,5 +41,5 @@ Each end has a choice of **Place**, **Grid square** or **Coordinates**, and one 
 - [x] 4. Places and sunspots (`data/`)
 - [x] 5. Newest-request service (`service/predictor.py`)
 - [x] 6. Window, location entry, charts, saved settings (`ui/`)
-- [ ] 7. Test packages for both systems, built and started by GitHub
+- [x] 7. Test packages for both systems, built and started by GitHub
 - [x] 8. Effect of the three sunspot scales, measured and written down
