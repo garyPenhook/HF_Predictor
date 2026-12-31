@@ -1,0 +1,106 @@
+"""Start the program."""
+
+import argparse
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from hfpredictor.app_paths import find_engine
+from hfpredictor.data.places import load_places
+from hfpredictor.engine.circuit import predict_circuit
+from hfpredictor.engine.runner import EngineError, EngineRunner, clean_old_jobs
+from hfpredictor.model.location import parse_grid
+from hfpredictor.ui.location_input import Entry
+from hfpredictor.ui.main_window import TITLE, MainWindow
+from hfpredictor.ui.settings_store import SettingsStore
+
+SELF_TEST_SECONDS = 25
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="hf-predictor")
+    parser.add_argument(
+        "--self-test",
+        type=Path,
+        metavar="FOLDER",
+        help="predict one path, save a picture of the window in FOLDER, and exit",
+    )
+    args = parser.parse_args()
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("hf-predictor")
+    app.setApplicationDisplayName(TITLE)
+
+    if args.self_test:
+        args.self_test.mkdir(parents=True, exist_ok=True)
+        settings = cache = args.self_test
+    else:
+        location = QStandardPaths.StandardLocation
+        settings = Path(QStandardPaths.writableLocation(location.AppConfigLocation))
+        cache = Path(QStandardPaths.writableLocation(location.CacheLocation))
+    # Two copies would overwrite each other's saved places.
+    lock = _lock(settings)
+    if lock is None:
+        QMessageBox.information(None, TITLE, f"{TITLE} is already running.")
+        return 0
+    jobs = cache / "jobs"
+    try:
+        install = find_engine()
+        runner = EngineRunner(install, jobs)
+        places = load_places(install.data)
+    except (EngineError, OSError) as error:
+        if args.self_test:
+            (args.self_test / "result.txt").write_text(f"failed: {error}", encoding="utf-8")
+        else:
+            QMessageBox.critical(None, TITLE, str(error))
+        return 1
+    clean_old_jobs(jobs)
+    window = MainWindow(
+        lambda request, cancel: predict_circuit(runner, request, cancel),
+        places,
+        SettingsStore(settings / "settings.json"),
+        settings / "sunspots.json",
+    )
+    window.show()
+    if args.self_test:
+        return _self_test(app, window, args.self_test)
+    return app.exec()
+
+
+def _lock(folder: Path) -> QLockFile | None:
+    """Hold this until the program ends. None if another copy is running."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # saving will fail later, with a message
+    lock = QLockFile(str(folder / "running.lock"))
+    lock.setStaleLockTime(0)  # only the end of the other program frees it
+    if lock.tryLock(100) or lock.error() != QLockFile.LockError.LockFailedError:
+        return lock
+    return None
+
+
+def _self_test(app: QApplication, window: MainWindow, folder: Path) -> int:
+    window.inputs.start.set_location(parse_grid("IO91wm"), Entry.GRID)
+    window.inputs.end.set_location(parse_grid("PM95vq"), Entry.GRID)
+    check = QTimer(interval=100)
+
+    def look() -> None:
+        if window.chart.result is not None and not window.chart.stale:
+            window.grab().save(str(folder / "circuit.png"))
+            app.exit(0)
+
+    check.timeout.connect(look)
+    check.start()
+    QTimer.singleShot(SELF_TEST_SECONDS * 1000, lambda: app.exit(2))
+    code = app.exec()
+    # A Windows program without a console cannot print.
+    outcome = "passed" if code == 0 else f"failed: {window.status.text()}"
+    (folder / "result.txt").write_text(outcome, encoding="utf-8")
+    window.close()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

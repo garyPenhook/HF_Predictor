@@ -44,10 +44,10 @@ def wine():
         # Wine updates an existing prefix by itself when its version changes.
         if not (prefix / "system.reg").exists():
             subprocess.run(["wineboot", "-i"], check=True, capture_output=True, timeout=120)
-        # Keep Wine's server up between runs; starting it each time is slow.
-        subprocess.run(["wineserver", "-p"], timeout=30)
+        # Keep Wine's server up between runs; starting it each time is slow. It
+        # ends by itself: another test run may be using it when this one is done.
+        subprocess.run(["wineserver", "-p20"], timeout=30)
         yield ("wine",)
-        subprocess.run(["wineserver", "-k"], timeout=30)
 
 
 @pytest.fixture(scope="session", params=["linux", "windows"])

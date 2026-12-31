@@ -27,7 +27,12 @@ ccc      nch=len_trim(alf)
          return
       end if
       nch_run=lcount(run_directory,50)
-      open(lu,file=trim(root_directory)//PATH_SEPARATOR//'antennas'//PATH_SEPARATOR//alf(1:nch),status='old',iostat=ios,err=900)
+c hfp: a name starting ./ is a file in the run directory
+      if(alf(1:2).eq.'./') then
+         open(lu,file=trim(run_directory)//PATH_SEPARATOR//alf(3:nch),status='old',iostat=ios,err=900)
+      else
+         open(lu,file=trim(root_directory)//PATH_SEPARATOR//'antennas'//PATH_SEPARATOR//alf(1:nch),status='old',iostat=ios,err=900)
+      end if
       rewind(lu)
       read(lu,'(a)',err=910) description
       read(lu,*,err=910) n

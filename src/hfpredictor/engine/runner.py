@@ -10,14 +10,18 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
-from dataclasses import dataclass
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 MAX_MAPS = 9  # the Windows engine stops at 9 map settings in one run
 MAX_DATA_PATH = 120  # the engine cuts paths at 128 characters without a warning
 MESSAGES = "engine-messages.txt"
 ERRORS = "engine-errors.txt"
+POLL_SECONDS = 0.02
+KEEP_FAILED_DAYS = 7
 
 
 class EngineError(Exception):
@@ -34,6 +38,10 @@ class EngineStartError(EngineError):
 
 class EngineTimeout(EngineError):
     """The engine did not finish in time and was stopped."""
+
+
+class EngineCancelled(EngineError):
+    """The run was stopped because nobody needs it any more."""
 
 
 class EngineFailed(EngineError):
@@ -65,6 +73,7 @@ class EngineJob:
     deck: str
     check: Callable[[tuple[str, ...]], None]
     maps: int = 1
+    files: Mapping[str, str] = field(default_factory=dict)  # extra files, by name
 
     def __post_init__(self) -> None:
         limit = 1 if self.kind is RunKind.CIRCUIT else MAX_MAPS
@@ -85,9 +94,14 @@ class EngineRunner:
         except OSError as error:
             raise EngineStartError(f"Cannot prepare the engine folders: {error}") from error
 
-    def run(self, job: EngineJob) -> tuple[str, ...]:
-        """Return the text of each result file, in order."""
+    def run(self, job: EngineJob, cancel: threading.Event | None = None) -> tuple[str, ...]:
+        """Return the text of each result file, in order.
+
+        Setting `cancel` from another thread stops the engine and raises
+        EngineCancelled.
+        """
         deck = job.deck.encode("ascii")
+        files = {name: text.encode("ascii") for name, text in job.files.items()}
         if job.kind is RunKind.CIRCUIT:
             deck_name, arguments, outputs = "voacapx.dat", [], ["voacapx.out"]
         else:
@@ -98,9 +112,15 @@ class EngineRunner:
         job_dir = None
         try:
             job_dir = Path(tempfile.mkdtemp(prefix="job-", dir=self._jobs_root))
+            for name, content in files.items():
+                (job_dir / name).write_bytes(content)
             (job_dir / deck_name).write_bytes(deck)
-            self._execute(job_dir, [*self._program, "-s", "--run-dir=.", self._data, *arguments])
+            command = [*self._program, "-s", "--run-dir=.", self._data, *arguments]
+            self._execute(job_dir, command, cancel or threading.Event())
             results = tuple(_read_output(job_dir, name) for name in outputs)
+        except EngineCancelled:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise
         except OSError as error:
             raise EngineStartError(f"Cannot run the engine: {error}", job_dir) from error
         try:
@@ -111,23 +131,37 @@ class EngineRunner:
         shutil.rmtree(job_dir, ignore_errors=True)
         return results
 
-    def _execute(self, job_dir: Path, command: list[str]) -> None:
+    def _execute(self, job_dir: Path, command: list[str], cancel: threading.Event) -> None:
         with open(job_dir / MESSAGES, "wb") as messages, open(job_dir / ERRORS, "wb") as errors:
+            if cancel.is_set():
+                raise EngineCancelled("The run was cancelled")
+            process = subprocess.Popen(
+                command,
+                cwd=job_dir,
+                stdin=subprocess.DEVNULL,
+                stdout=messages,
+                stderr=errors,
+                # Without this a console window flashes up on Windows.
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            deadline = time.monotonic() + self._timeout
             try:
-                done = subprocess.run(
-                    command,
-                    cwd=job_dir,
-                    stdin=subprocess.DEVNULL,
-                    stdout=messages,
-                    stderr=errors,
-                    timeout=self._timeout,
-                    # Without this a console window flashes up on Windows.
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except subprocess.TimeoutExpired as error:
-                raise EngineTimeout(
-                    f"The engine did not finish within {self._timeout:g} seconds", job_dir
-                ) from error
+                while True:
+                    try:
+                        code = process.wait(POLL_SECONDS)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if cancel.is_set():
+                        raise EngineCancelled("The run was cancelled")
+                    if time.monotonic() > deadline:
+                        raise EngineTimeout(
+                            f"The engine did not finish within {self._timeout:g} seconds", job_dir
+                        )
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
         messages_text = _read_text(job_dir / MESSAGES).strip()
         errors_text = _read_text(job_dir / ERRORS).strip()
         # In silent mode a good run prints nothing. Fortran may still add
@@ -135,9 +169,20 @@ class EngineRunner:
         complaints = [
             line for line in errors_text.splitlines() if line and not line.startswith("Note:")
         ]
-        if done.returncode or messages_text or complaints:
+        if code or messages_text or complaints:
             detail = "\n".join(filter(None, (messages_text, errors_text))) or "no message"
-            raise EngineFailed(f"The engine failed (code {done.returncode}): {detail}", job_dir)
+            raise EngineFailed(f"The engine failed (code {code}): {detail}", job_dir)
+
+
+def clean_old_jobs(jobs_root: Path) -> None:
+    """Delete folders of runs that failed, or were cut off, over a week ago."""
+    limit = time.time() - KEEP_FAILED_DAYS * 86400
+    for path in jobs_root.glob("job-*"):
+        try:
+            if path.stat().st_mtime < limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass  # gone already
 
 
 def _read_text(path: Path) -> str:

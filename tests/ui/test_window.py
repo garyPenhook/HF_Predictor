@@ -1,0 +1,616 @@
+"""The window, with a stand-in for the engine whose timing is controlled."""
+
+import json
+import threading
+import time
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QWheelEvent
+from PySide6.QtWidgets import QApplication
+
+from hfpredictor.__main__ import _lock
+from hfpredictor.data.places import Place
+from hfpredictor.data.sunspots import SunspotTable
+from hfpredictor.engine.runner import EngineCancelled, EngineFailed
+from hfpredictor.model.circuit import (
+    HAM_BANDS,
+    Antenna,
+    AntennaKind,
+    Cell,
+    CircuitResult,
+    Usability,
+)
+from hfpredictor.model.location import Location, parse_grid
+from hfpredictor.ui.charts import Metric
+from hfpredictor.ui.inputs import Frequencies, Listener, parse_frequencies
+from hfpredictor.ui.location_input import Entry
+from hfpredictor.ui.main_window import MainWindow
+from hfpredictor.ui.settings_store import SettingsStore
+
+LONDON, TOKYO = parse_grid("IO91wm"), parse_grid("PM95vq")
+PLACES = [
+    Place("JA Japan", "country", Location(36.4, 138.4, "JA Japan")),
+    Place("Aberdeen", "SD, USA", Location(45.5, -98.5, "Aberdeen, SD, USA")),
+    Place("Aberdeen", "Scotland", Location(57.2, -2.1, "Aberdeen, Scotland")),
+]
+CELL = Cell("2F2", 8.1, 0.9, 10, -110, -160, 50, 0.95, 2.5, 1.5)
+
+
+class Engine:
+    """Answers at once, or when `go` is set if it is told to wait."""
+
+    def __init__(self):
+        self.requests = []
+        self.error = None
+        self.go = threading.Event()
+        self.go.set()
+        self.running = threading.Event()
+        self.stopped = 0
+
+    def __call__(self, request, cancel):
+        self.requests.append(request)
+        self.running.set()
+        while not self.go.wait(0.002):
+            if cancel.is_set():
+                self.stopped += 1
+                raise EngineCancelled("cancelled")
+        if self.error:
+            raise self.error
+        # The power shows which request an answer belongs to.
+        cell = replace(CELL, snr=request.power_kw * 1000)
+        bands = len(request.bands)
+        return CircuitResult(request, 9560, 32, 336, (12.0,) * 24, ((cell,) * bands,) * 24)
+
+
+def wait_for(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            texts = [w.status.text() for w in QApplication.topLevelWidgets() if hasattr(w, "status")]
+            raise AssertionError(f"waited too long; status: {texts}")
+        QApplication.processEvents()
+        time.sleep(0.002)
+
+
+@pytest.fixture
+def engine():
+    return Engine()
+
+
+@pytest.fixture
+def open_window(app, engine, tmp_path):
+    windows = []
+
+    def open_it(**options):
+        window = MainWindow(
+            engine,
+            PLACES,
+            SettingsStore(tmp_path / "settings.json"),
+            tmp_path / "sunspots.json",
+            clock=lambda: datetime(2026, 12, 31, 14, 5, tzinfo=UTC),
+            **options,
+        )
+        window._pause.setInterval(1)
+        window.show()
+        windows.append(window)
+        return window
+
+    yield open_it
+    engine.go.set()
+    for window in windows:
+        window.close()
+
+
+@pytest.fixture
+def window(open_window):
+    return open_window()
+
+
+def set_path(window, start=LONDON, end=TOKYO):
+    window.inputs.start.set_location(start, Entry.GRID)
+    window.inputs.end.set_location(end, Entry.GRID)
+
+
+def fresh(window):
+    return lambda: window.chart.result is not None and not window.chart.stale
+
+
+def type_into(end, text):
+    """Type as a user does, one key at a time."""
+    end.edit.clear()
+    for letter in text:
+        event = QKeyEvent(QEvent.Type.KeyPress, 0, Qt.KeyboardModifier.NoModifier, letter)
+        QApplication.sendEvent(end.edit, event)
+
+
+# Entering locations
+
+
+def test_grid_entry(window):
+    end = window.inputs.start
+    end.kind.setCurrentIndex(end.kind.findData(Entry.GRID))
+    type_into(end, "io91WM")
+    assert end.location() == LONDON
+    assert end.message.text() == "51.52 N  0.13 W   IO91wm"
+    type_into(end, "IO91w")
+    assert end.location() is None
+    assert "2, 4 or 6" in end.message.text()
+
+
+def test_coordinate_entry(window):
+    end = window.inputs.start
+    end.kind.setCurrentIndex(end.kind.findData(Entry.COORDINATES))
+    type_into(end, "51 30 N 0 7 W")
+    assert end.location().latitude == 51.5
+    type_into(end, "95, 0")
+    assert end.location() is None
+    assert "90 S to 90 N" in end.message.text()
+
+
+def test_place_entry(window):
+    end = window.inputs.end
+    type_into(end, "jap")
+    assert end.location() is None
+    assert end._model.stringList() == ["JA Japan, country"]
+    end._completer.activated.emit("JA Japan, country")
+    assert end.location().name == "JA Japan"
+
+
+def test_enter_takes_the_first_suggestion(window):
+    end = window.inputs.end
+    type_into(end, "aberd")
+    assert "Choose from the list" in end.message.text()
+    end.edit.returnPressed.emit()
+    assert end.location().name == "Aberdeen, SD, USA"
+
+
+def press(widget, key):
+    QApplication.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+
+
+@pytest.mark.parametrize("leave", [Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Return])
+def test_box_and_location_agree_after_moving_through_the_list(window, leave):
+    end = window.inputs.end
+    window.activateWindow()
+    end.edit.setFocus()
+    wait_for(end.edit.hasFocus)
+    type_into(end, "aberd")
+    wait_for(end._completer.popup().isVisible)
+    for _ in range(2):
+        press(end._completer.popup(), Qt.Key.Key_Down)
+        assert end.edit.text() == end.location().name
+    press(end._completer.popup(), leave)
+    QApplication.processEvents()
+    assert end.edit.text() == end.location().name == "Aberdeen, Scotland"
+
+
+def test_moving_past_the_end_of_the_list_returns_to_the_typed_text(window):
+    end = window.inputs.end
+    window.activateWindow()
+    end.edit.setFocus()
+    wait_for(end.edit.hasFocus)
+    type_into(end, "aberd")
+    wait_for(end._completer.popup().isVisible)
+    for _ in range(3):
+        press(end._completer.popup(), Qt.Key.Key_Down)
+    assert end.edit.text() == "aberd"
+    assert end.location() is None
+
+
+def test_enter_in_an_empty_box_chooses_nothing(window):
+    end = window.inputs.end
+    type_into(end, "jap")
+    end.edit.clear()
+    end.edit.returnPressed.emit()
+    assert end.location() is None
+    type_into(end, "jap")
+    end.set_location(None)
+    end.edit.returnPressed.emit()
+    assert end.location() is None
+
+
+def test_place_box_also_understands_grids_and_coordinates(window):
+    end = window.inputs.end
+    type_into(end, "IO91wm")
+    assert end.location() == LONDON
+    type_into(end, "10.5, -20")
+    assert end.location() == Location(10.5, -20)
+    type_into(end, "nowhere")
+    assert end.location() is None
+    assert "No such place" in end.message.text()
+
+
+def test_changing_the_kind_keeps_the_exact_location(window):
+    end = window.inputs.end
+    precise = Location(12.3456789, -98.7654321, "Mast")
+    end.set_location(precise, Entry.PLACE)
+    for entry, text in ((Entry.GRID, "EK02oi"), (Entry.COORDINATES, "12.3457, -98.7654"),
+                        (Entry.PLACE, "Mast")):  # fmt: skip
+        end.kind.setCurrentIndex(end.kind.findData(entry))
+        assert end.edit.text() == text
+        assert end.location() == precise
+
+
+def test_clearing_removes_the_location(window):
+    set_path(window)
+    window.inputs.end.edit.clear()
+    assert window.inputs.end.location() is None
+
+
+def test_saved_places_come_first_in_both_ends(window):
+    window.saved.save(Location(1, 2, "Aberdeen shack"))
+    for end in (window.inputs.start, window.inputs.end):
+        end.kind.setCurrentIndex(end.kind.findData(Entry.PLACE))
+        type_into(end, "aberdeen")
+        assert "Aberdeen shack, saved" in end._model.stringList()
+    window.saved.forget("Aberdeen shack")
+    assert window.saved.own == []
+
+
+# Predicting
+
+
+def test_prediction_appears(window, engine):
+    assert "needs a location" not in window.heading.text()
+    set_path(window)
+    wait_for(fresh(window))
+    assert window.heading.text() == "IO91wm → PM95vq"
+    assert "Monthly median prediction, December 2026" in window.details.text()
+    assert window.best_now.text() == "Best band at 14 UTC: 80 m"
+    assert engine.requests[-1].bands == HAM_BANDS
+    # It opens on the best band at this hour.
+    assert window.selection_title.text() == "80 m (3.6 MHz) at 14 UTC: Good"
+
+
+def test_missing_location_is_explained(window, engine):
+    window.inputs.start.set_location(LONDON)
+    wait_for(lambda: "needs a location" in window.status.text())
+    assert '"To"' in window.status.text()
+    assert engine.requests == []
+
+
+def test_same_place_is_explained(window, engine):
+    set_path(window, LONDON, LONDON)
+    wait_for(lambda: "same place" in window.status.text())
+    assert engine.requests == []
+
+
+def test_change_during_a_run_never_shows_the_old_answer(window, engine):
+    set_path(window)
+    wait_for(fresh(window))
+    engine.go.clear()
+    shown = []
+    original = window.chart.set_result
+    window.chart.set_result = lambda result: (shown.append(result), original(result))
+    for watts in (200, 300, 400):
+        engine.running.clear()
+        window.inputs.power.setValue(watts)
+        assert window.chart.stale
+        wait_for(engine.running.is_set)
+        assert window.chart.stale
+    engine.go.set()
+    wait_for(fresh(window))
+    assert [result.cells[0][0].snr for result in shown] == [400]
+    assert engine.stopped == 2
+
+
+def test_answer_already_on_its_way_is_dropped(window, engine):
+    """The engine has finished, but the input changes before the window hears it."""
+    set_path(window)
+    wait_for(fresh(window))
+    window.inputs.power.setValue(200)
+    window.calculate()
+    time.sleep(0.1)  # the answer is now waiting in the main thread's queue
+    window.inputs.power.setValue(300)
+    window._pause.stop()
+    QApplication.processEvents()
+    assert window.chart.stale
+    assert window.chart.result.request.power_kw == 0.1
+
+
+def test_bad_input_after_a_result_marks_it_out_of_date(window):
+    set_path(window)
+    wait_for(fresh(window))
+    type_into(window.inputs.end, "PM9")
+    wait_for(lambda: "out of date" in window.status.text())
+    assert window.chart.stale
+    type_into(window.inputs.end, "PM95vq")
+    wait_for(fresh(window))
+
+
+def test_changing_back_needs_no_new_run(window, engine):
+    set_path(window)
+    wait_for(fresh(window))
+    window._pause.setInterval(10_000)
+    window.inputs.power.setValue(200)
+    window.inputs.power.setValue(100)
+    runs = len(engine.requests)
+    window.calculate()
+    assert not window.chart.stale
+    assert len(engine.requests) == runs
+
+
+def test_engine_failure_is_shown_and_can_be_reported(window, engine, tmp_path, monkeypatch):
+    job = tmp_path / "job-1"
+    job.mkdir()
+    (job / "voacapx.dat").write_text("deck")
+    engine.error = EngineFailed("The engine failed (code 2): bad\nmore", job)
+    set_path(window)
+    wait_for(lambda: "No prediction" in window.status.text())
+    assert window.status.text() == "No prediction. The engine failed (code 2): bad"
+    assert window.report_button.isVisible()
+    target = tmp_path / "report.zip"
+    monkeypatch.setattr(
+        "hfpredictor.ui.main_window.QFileDialog.getSaveFileName", lambda *a: (str(target), "")
+    )
+    window.report_button.click()
+    assert target.stat().st_size > 0
+    engine.error = None
+    window.inputs.power.setValue(50)
+    assert not window.report_button.isVisible()
+    wait_for(fresh(window))
+
+
+def test_closing_during_a_run_stops_it(window, engine):
+    engine.go.clear()
+    set_path(window)
+    wait_for(engine.running.is_set)
+    start = time.monotonic()
+    window.close()
+    assert time.monotonic() - start < 2
+    assert engine.stopped == 1
+
+
+def test_every_control_during_a_run(window, engine):
+    set_path(window)
+    wait_for(fresh(window))
+    engine.go.clear()
+    inputs = window.inputs
+    for action in (
+        window.swl_button.click, window.ham_button.click, inputs.swap.click,
+        lambda: inputs.path.setCurrentIndex(1), lambda: inputs.month.setCurrentIndex(10),
+        lambda: inputs.bands.setCurrentIndex(1), lambda: inputs.noise.setValue(155),
+        lambda: inputs.radio_mode.setCurrentIndex(2),
+        *(button.click for button in window.metric_buttons.values()),
+        lambda: window.chart.select(3, 2),
+    ):  # fmt: skip
+        action()
+        wait_for(lambda: not window._pause.isActive())
+        window.grab()
+    engine.go.set()
+    wait_for(fresh(window))
+    assert window.chart.result.request == inputs.request()
+
+
+# Inputs
+
+
+def test_mode_sets_what_is_needed(window):
+    window.inputs.radio_mode.setCurrentText("SSB")
+    assert window.inputs.required_snr.value() == 45
+
+
+def test_ham_and_swl_keep_their_own_inputs(window):
+    set_path(window)
+    window.inputs.power.setValue(5)
+    window.swl_button.click()
+    request_start = window.inputs.start.location()
+    assert (request_start, window.inputs.end.location()) == (None, LONDON)
+    assert window.inputs.required_snr.value() == 67
+    assert window.inputs.receive_antenna.antenna() == Antenna(AntennaKind.WHIP)
+    window.inputs.start.set_location(TOKYO)
+    window.ham_button.click()
+    assert (window.inputs.start.location(), window.inputs.end.location()) == (LONDON, TOKYO)
+    assert window.inputs.power.value() == 5
+    window.swl_button.click()
+    assert window.inputs.start.location() == TOKYO
+
+
+def test_sunspots_show_both_numbers(window):
+    window.inputs.year.setValue(2026)
+    window.inputs.month.setCurrentIndex(11)
+    assert window.inputs.sunspot_label.text().startswith("Sunspots: 81 (57 used)")
+    set_path(window)
+    assert window.inputs.request().sunspots == 56.6
+    window.inputs.year.setValue(2060)
+    with pytest.raises(ValueError, match="Type one"):
+        window.inputs.request()
+    window.inputs.predicted.setChecked(False)
+    window.inputs.typed_sunspots.setValue(100)
+    assert window.inputs.request().sunspots == 70
+
+
+@pytest.mark.parametrize("text, count", [("9.65", 1), ("9.65, 11.7;15 15", 3), ("14.074", 1)])
+def test_typed_frequencies(text, count):
+    assert len(parse_frequencies(text)) == count
+
+
+@pytest.mark.parametrize("text", ["", "abc", "1.8", "50", "nan", "9,65", " ".join(map(str, range(3, 20)))])
+def test_bad_typed_frequencies(text):
+    with pytest.raises(ValueError):
+        parse_frequencies(text)
+
+
+def test_scrolling_does_not_change_values(window):
+    box = window.inputs.power
+    event = QWheelEvent(
+        QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, 120), Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+    )  # fmt: skip
+    window.inputs.start.edit.setFocus()
+    QApplication.sendEvent(box, event)
+    assert box.value() == 100
+
+
+def test_update_success_and_failure(open_window):
+    table = SunspotTable("test", "2027-01-01", {"2026-12": 120.0})
+    outcomes = [OSError("no internet"), table]
+
+    def update(path):
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    window = open_window(update=update)
+    window.inputs.year.setValue(2026)
+    window.inputs.month.setCurrentIndex(11)
+    button = window.inputs.update_button
+    button.click()
+    assert not button.isEnabled()
+    wait_for(button.isEnabled)
+    assert "failed" in button.text()
+    assert "81 (57 used)" in window.inputs.sunspot_label.text()
+    button.click()
+    wait_for(button.isEnabled)
+    assert "120 (84 used)" in window.inputs.sunspot_label.text()
+
+
+# Keeping
+
+
+def test_inputs_come_back(open_window):
+    first = open_window()
+    set_path(first)
+    first.inputs.transmit_antenna.set_antenna(Antenna(AntennaKind.YAGI, 18, 4, bearing=90.0))
+    first.inputs.bands.setCurrentIndex(first.inputs.bands.findData(Frequencies.TYPED))
+    first.inputs.typed_bands.setText("9.65 11.7")
+    first.saved.save(Location(1, 2, "Zürich"))
+    first.swl_button.click()
+    first.ham_button.click()
+    expected = first.inputs.request()
+    first.close()
+    second = open_window()
+    assert second.inputs.request() == expected
+    assert second.saved.own == [Location(1, 2, "Zürich")]
+    second.swl_button.click()
+    second.close()
+    third = open_window()
+    assert third.inputs.listener is Listener.SWL and third.swl_button.isChecked()
+
+
+@pytest.mark.parametrize("content", ["", "{", "[1]", "null", "\x00\xff"])
+def test_damaged_settings_are_set_aside(open_window, tmp_path, content):
+    (tmp_path / "settings.json").write_text(content, encoding="latin-1")
+    window = open_window()
+    assert window.inputs.power.value() == 100
+    assert (tmp_path / "settings.damaged").read_text(encoding="latin-1") == content
+
+
+def test_settings_that_cannot_be_read_are_not_overwritten(open_window, tmp_path, monkeypatch):
+    file = tmp_path / "settings.json"
+    file.write_text('{"saved": []}')
+
+    read_text = Path.read_text
+
+    def locked(path, *args, **kwargs):
+        if path == file:
+            raise PermissionError("in use")
+        return read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("pathlib.Path.read_text", locked)
+        window = open_window()
+    window._save()
+    window.close()
+    assert file.read_text() == '{"saved": []}'
+    assert "could not be read" in window.statusBar().currentMessage()
+
+
+def test_second_copy_is_noticed(app, tmp_path):
+    first = _lock(tmp_path / "new")
+    assert first is not None
+    assert _lock(tmp_path / "new") is None
+    first.unlock()
+    assert _lock(tmp_path / "new") is not None
+
+
+def test_wrong_values_in_settings_are_ignored_one_by_one(open_window, tmp_path):
+    current = {
+        "start": {"lat": 999, "lon": 0, "name": "x", "entry": "GRID"}, "end": 5, "power": "lots",
+        "mode": "Morse", "transmit_antenna": {"kind": "LASER"}, "noise": 155, "ground": None,
+        "receive_antenna": {"kind": "YAGI", "height_m": "tall"}, "reliability": 10**30,
+    }  # fmt: skip
+    content = {"inputs": {"current": current, "other": 3}, "saved": [1, {"name": "x"}], "size": [1, "a"]}
+    (tmp_path / "settings.json").write_text(json.dumps(content))
+    window = open_window()
+    assert (window.inputs.noise.value(), window.inputs.power.value()) == (155, 100)
+
+
+# The chart
+
+
+def test_the_chosen_button_stands_out(window):
+    def drawn(metric):
+        return window.metric_buttons[metric].grab().toImage().pixelColor(6, 6).name()
+
+    window.metric_buttons[Metric.ANGLE].click()
+    highlight = QApplication.palette().highlight().color().name()
+    assert drawn(Metric.ANGLE) == highlight != drawn(Metric.SNR)
+
+
+def test_best_band_agrees_with_the_colours_at_a_low_limit(window, engine):
+    set_path(window)
+    window.inputs.reliability.setValue(30)
+    wait_for(fresh(window))
+    result = window.chart.result
+    weak = replace(CELL, reliability=0.35)
+    for reliability, best in ((0.35, 0), (0.29, None)):
+        cells = ((replace(weak, reliability=reliability),) * 9,) * 24
+        assert replace(result, cells=cells).best_band(3) == best
+    assert not window.legend[Usability.MARGINAL].isVisible()
+    assert window.legend[Usability.UNLIKELY].text() == "Unlikely: under 30%"
+
+
+def test_too_weak_to_print_is_shown_in_words(window):
+    set_path(window)
+    wait_for(fresh(window))
+    nothing = float("-inf")
+    cell = replace(CELL, snr=nothing, signal=nothing, field_strength=nothing, reliability=0.0)
+    window.chart.result = replace(window.chart.result, cells=((cell,) * 9,) * 24)
+    window.chart.select(1, 1)
+    window.grab()
+    assert window.values["Signal"].text() == "below -999 dBW"
+    assert Metric.SNR.text(cell) == "–"
+
+
+def test_chart_text_is_the_engine_value():
+    cell = replace(CELL, snr=-12, reliability=0.07, signal=-131, angle=3.1)
+    assert [metric.text(cell) for metric in Metric] == ["-12", "7", "-131", "3.1"]
+
+
+def test_keyboard_and_mouse_select_the_same_cells(window):
+    set_path(window)
+    wait_for(fresh(window))
+    chart = window.chart
+    for hour, band in ((0, 0), (23, 8), (12, 4)):
+        assert chart.cell_at(chart.cell_rect(hour, band).center()) == (hour, band)
+    assert chart.cell_at(QPointF(3, 3)) is None
+    chart.select(23, 8)
+    for key in (Qt.Key.Key_Right, Qt.Key.Key_Down, Qt.Key.Key_Up):
+        QApplication.sendEvent(
+            chart, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+        )
+    assert chart.selection == (0, 7)
+    assert "12 m (24.93 MHz) at 00 UTC: Good" == window.selection_title.text()
+
+
+def test_selection_survives_fewer_bands(window):
+    set_path(window)
+    wait_for(fresh(window))
+    window.chart.select(5, 8)
+    window.inputs.bands.setCurrentIndex(window.inputs.bands.findData(Frequencies.TYPED))
+    window.inputs.typed_bands.setText("14.1")
+    wait_for(fresh(window))
+    assert window.chart.selection == (5, 0)
+    window.grab()
+
+
+def test_legend_covers_each_level(window):
+    set_path(window)
+    wait_for(fresh(window))
+    assert all(window.legend[level].text().startswith(level.value) for level in Usability)

@@ -155,7 +155,18 @@ VOACAP needs a smoothed monthly sunspot number. The numbering changed in 2015, a
 - The body that publishes the numbers (SILSO) reports a net rise of about 45% in recent decades, which works out at about 0.7.
 - voacap.com points to the SILSO numbers and does not mention scaling.
 
-**Call made here:** multiply by 0.7 by default, with 0.6 and "no scaling" as options. The screen always shows both numbers, such as "81 (57 used)". Stage 1 will compare the three choices on a set of paths so the effect is known before release.
+**Call made here:** multiply by 0.7 by default, with 0.6 and "no scaling" as options. The screen always shows both numbers, such as "81 (57 used)".
+
+Measured in stage 1 on six paths (900 to 12,000 km), 100 W CW with dipoles at 10 m, compared with 0.7:
+
+| Month (predicted number) | 0.6: mean MUF | 0.6: chart cells that change colour | None: mean MUF | None: chart cells that change colour |
+|---|---|---|---|---|
+| December 2026 (81) | -3.2% | 3.9% | +9.0% | 7.2% |
+| March 2027 (82) | -3.0% | 3.2% | +8.7% | 6.4% |
+| June 2027 (77) | -1.5% | 2.5% | +4.2% | 3.6% |
+| December 2029 (18) | -1.1% | 0.7% | +3.1% | 1.5% |
+
+So 0.6 or 0.7 matters little. No scaling makes the higher bands look clearly better than either.
 
 Monthly predicted numbers come from NOAA's free file, which currently runs to December 2030. A copy ships with the program for offline use, and a typed number always takes priority. "Update" downloads the public file and sends nothing about the user.
 

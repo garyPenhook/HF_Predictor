@@ -2,7 +2,9 @@
 
 Shows when and where shortwave radio paths open, for hams and shortwave listeners, on Windows and Linux. Predictions come from VOACAP.
 
-**Status:** stage 0 of the [design](docs/DESIGN.md) only. The engine builds and runs from Python. There is no window yet.
+**Status:** stage 1 of the [design](docs/DESIGN.md). The Circuit tab works: enter both ends of a path and read which bands open at which hour. Maps come next.
+
+Each end of the path can be a place (country, call sign prefix, city or broadcast site), a grid square of 2, 4 or 6 characters, or coordinates. Any location can be saved under a name.
 
 ## Licence
 
@@ -10,12 +12,15 @@ GPL-3, see [LICENSE](LICENSE). The VOACAP engine in `engine/` has its own terms,
 
 ## Build and test
 
-Needs Python 3.11 or later, pytest and gfortran. The Windows engine can be built on Linux with `gfortran-mingw-w64-x86-64`, and tested with Wine.
+Needs Python 3.11 or later, PySide6 6.8 or later, pytest and gfortran. The Windows engine can be built on Linux with `gfortran-mingw-w64-x86-64`, and tested with Wine.
 
 ```
 python3 engine/build.py
 python3 engine/build.py --target windows
 python3 -m pytest
+PYTHONPATH=src python3 -m hfpredictor
 ```
+
+`packaging/build_package.py --test --archive` makes a package that needs no Python or Fortran, using PyInstaller, and checks that it starts. A Linux package needs a system at least as new as the one it was built on.
 
 Tests for an engine that has not been built are skipped, and pytest says so with `-rs`. The first Windows test on Linux creates a private Wine folder in `build/wine` (about 1.7 GB). It can be deleted at any time.
