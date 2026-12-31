@@ -1,5 +1,6 @@
 """Fetch a small public file. Nothing about the user is sent."""
 
+import http.client
 import os
 import ssl
 import urllib.request
@@ -12,18 +13,24 @@ _BUNDLES = (
     "/etc/ssl/cert.pem",
 )
 _MAX_BYTES = 5_000_000
+USER_AGENT = "hf-client/1.0"  # some servers refuse Python's own name
 
 
-def download(url: str, last_bytes: int = 0) -> bytes:
+def download(url: str, last_bytes: int = 0, max_bytes: int = _MAX_BYTES) -> bytes:
     """Raises OSError, or ValueError if the file is far too large.
 
     With `last_bytes`, only the end is asked for, but a server may send it all.
     """
-    headers = {"Range": f"bytes=-{last_bytes}"} if last_bytes else {}
+    headers = {"User-Agent": USER_AGENT}
+    if last_bytes:
+        headers["Range"] = f"bytes=-{last_bytes}"
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=15, context=_certificates()) as reply:
-        content = reply.read(_MAX_BYTES + 1)
-    if len(content) > _MAX_BYTES:
+    try:
+        with urllib.request.urlopen(request, timeout=15, context=_certificates()) as reply:
+            content = reply.read(max_bytes + 1)
+    except http.client.HTTPException as error:  # such as a connection that broke off
+        raise OSError(f"the download failed: {error!r}") from error
+    if len(content) > max_bytes:
         raise ValueError("The downloaded file is far larger than expected")
     return content
 

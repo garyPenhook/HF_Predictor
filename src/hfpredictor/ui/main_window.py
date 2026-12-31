@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from hfpredictor.data.glotec import IonosphereMap, fetch_ionosphere
+from hfpredictor.data.heard import HeardStore
 from hfpredictor.data.places import Place
 from hfpredictor.data.space_weather import SpaceWeather, fetch_space_weather
 from hfpredictor.data.sunspots import SunspotTable, load_sunspots, update_sunspots
@@ -37,6 +38,7 @@ from hfpredictor.service.predictor import Answer, LatestOnly
 from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
 from hfpredictor.ui.choice_button import ChoiceButton
 from hfpredictor.ui.coverage_tab import CoverageTab, MapWork
+from hfpredictor.ui.heard_bar import HeardBar
 from hfpredictor.ui.inputs import (
     InputPanel,
     Listener,
@@ -67,6 +69,7 @@ class MainWindow(QMainWindow):
         sunspot_file: Path,
         update: Callable[[Path], SunspotTable] = update_sunspots,
         map_work: MapWork | None = None,
+        heard: HeardStore | None = None,
         fetch_weather: Callable[[], SpaceWeather] = fetch_space_weather,
         fetch_map: Callable[[float], IonosphereMap] = fetch_ionosphere,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -78,6 +81,7 @@ class MainWindow(QMainWindow):
         self._update = update
         self._clock = clock
         self._failed_job: Path | None = None
+        self._today = clock().date()
         state = store.load()
 
         self.saved = SavedPlaces(places, _saved_locations(state.get("saved")))
@@ -86,6 +90,7 @@ class MainWindow(QMainWindow):
         self.muf_chart = MufChart()
         self.space_weather = SpaceWeatherBar(clock, fetch_weather, fetch_map)
         self._ionosphere: list[IonosphereMap] = []  # the last day, oldest first
+        self.heard = HeardBar(heard, clock) if heard is not None else None
         self.coverage: CoverageTab | None = None
         self._arrange(map_work)
 
@@ -104,6 +109,8 @@ class MainWindow(QMainWindow):
         self.saved.on_change(self._save_pause.start)
         self.space_weather.changed.connect(self._save_pause.start)
         self.space_weather.ionosphere.connect(self._add_ionosphere)
+        if self.heard is not None:
+            self.heard.changed.connect(self._show_heard)
         if self.coverage is not None:
             self.coverage.changed.connect(self._save_pause.start)
         self.chart.selected.connect(lambda hour, band: self._show_selection())
@@ -270,6 +277,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(metrics)
         layout.addWidget(self.chart, 3)
         layout.addLayout(legend)
+        if self.heard is not None:
+            layout.addWidget(self.heard)
         layout.addLayout(muf_legend)
         layout.addWidget(self.muf_chart, 1)
         layout.addLayout(numbers)
@@ -319,6 +328,7 @@ class MainWindow(QMainWindow):
             self.chart.selection = (self.chart.now_hour, best)
         self.muf_chart.set_result(answer.result)
         self._show_live()
+        self._show_heard()
         self._set_stale(False)
         self.status.setText("")
         self._show_result()
@@ -329,6 +339,13 @@ class MainWindow(QMainWindow):
         for label in (self.live, self.heading, self.details, self.selection_title, self.best_now,
                       *self.values.values()):  # fmt: skip
             label.setEnabled(not stale)
+
+    def _show_heard(self) -> None:
+        """Mark the reports for the path on screen."""
+        if self.heard is not None:
+            result = self.chart.result
+            self.chart.set_heard(self.heard.on_path(result.request if result else None))
+            self._show_selection()
 
     def _add_ionosphere(self, found: IonosphereMap) -> None:
         if not self._ionosphere or found.time > self._ionosphere[-1].time:
@@ -391,8 +408,10 @@ class MainWindow(QMainWindow):
         hour, band = self.chart.selection
         cell, details = result.cells[hour][band], result.request.bands[band]
         level = cell.usability(result.request.required_reliability).value
+        heard = self.chart.heard_text(hour, band)
         self.selection_title.setText(
             f"{details.name} ({details.frequency:g} MHz) at {hour:02d} UTC: {level}"
+            + (f", {heard}" if heard else "")
         )
         best = result.best_band(self.chart.now_hour)
         name = result.request.bands[best].name if best is not None else "none"
@@ -412,11 +431,15 @@ class MainWindow(QMainWindow):
             self.values[name].setText(text)
 
     def _clock_moved(self) -> None:
-        hour = self._clock().hour
+        now = self._clock()
+        hour = now.hour
         self.chart.set_now(hour)
         self.muf_chart.set_now(hour)
         self.space_weather.show_state()
         self._show_live()
+        if now.date() != self._today:  # reports grow old by the day
+            self._today = now.date()
+            self._show_heard()
         if self.coverage is not None:
             self.coverage.set_now(hour)
         self._show_selection()

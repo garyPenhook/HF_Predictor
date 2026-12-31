@@ -17,6 +17,8 @@ Each end of the path can be a place (country, call sign prefix, city or broadcas
 
 A line at the top can show today's space weather from NOAA: solar flux, A and K indices, radio blackouts and storms. It is kept apart from the predictions, which are for a typical day of the month. The same button gets NOAA's live map of the ionosphere (2.5 MB), and the lower Circuit chart then shows the highest usable frequency on your path now, beside VOACAP's value for the month.
 
+"Get heard reports" fetches the last three days from the [Reverse Beacon Network](https://www.reversebeacon.net/), about 5 MB a day, and marks the bands and hours at which Morse signals really were heard between the areas around both ends.
+
 ![The Circuit tab, showing which bands open at which hour from Connecticut to Munich](docs/images/circuit.png)
 
 ![The Coverage map, showing where a station in London is heard on 20 m](docs/images/coverage.png)

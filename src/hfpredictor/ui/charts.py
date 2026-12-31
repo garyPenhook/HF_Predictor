@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+from hfpredictor.data.heard import Heard
 from hfpredictor.model.circuit import Cell, CircuitResult, Usability
 from hfpredictor.model.muf_now import MufNow
 from hfpredictor.ui.theme import Theme, theme_for
@@ -102,6 +103,7 @@ class BandChart(_HourChart):
         super().__init__()
         self.shown = Metric.SNR
         self.selection = (0, 0)
+        self.heard: Heard | None = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAccessibleName("Chart of bands by hour. Use the arrow keys to move.")
@@ -115,6 +117,16 @@ class BandChart(_HourChart):
         self.selection = (hour, min(band, len(result.request.bands) - 1))
         self.stale = False
         self.update()
+
+    def set_heard(self, heard: Heard | None) -> None:
+        """Marks for this path. They must belong to the result shown."""
+        self.heard = heard
+        self.update()
+
+    def heard_text(self, hour: int, band: int) -> str:
+        """Nothing if there were no reports, because that means nothing."""
+        count = self.heard.counts.get((hour, band), 0) if self.heard else 0
+        return f"heard on {count} of {len(self.heard.days)} days" if count else ""
 
     def set_metric(self, metric: Metric) -> None:
         self.shown = metric
@@ -181,6 +193,13 @@ class BandChart(_HourChart):
                 if widest <= rect.width():
                     painter.setPen(theme.text[level])
                     painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.shown.text(cell))
+                count = self.heard.counts.get((hour, band), 0) if self.heard else 0
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(theme.text[level] if level is Usability.GOOD else theme.ink)
+                if count:
+                    full = rect.width() - 4
+                    long = full * count / len(self.heard.days)
+                    painter.drawRect(QRectF(rect.left() + 2, rect.bottom() - 2.5, long, 2.5))
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
         now = self.cell_rect(self.now_hour, 0).united(
@@ -204,10 +223,13 @@ class BandChart(_HourChart):
         hour, band = cell
         values = self.result.cells[hour][band]
         level = values.usability(self.result.request.required_reliability)
+        heard = self.heard_text(hour, band)
+        heard = f"\nMorse {heard}" if heard else ""
         QToolTip.showText(
             event.globalPosition().toPoint(),
             f"{self.result.request.bands[band].name}, {hour:02d} UTC: {level.value}\n"
-            f"{self.shown.value} {too_weak(self.shown.text(values))} {self.shown.unit}",
+            f"{self.shown.value} {too_weak(self.shown.text(values))} {self.shown.unit}"
+            f"{heard}",
             self,
         )
 

@@ -23,6 +23,10 @@ Pillow
     Copyright Jeffrey A. Clark and contributors, under the MIT-CMU licence:
     https://github.com/python-pillow/Pillow/blob/main/LICENSE
 
+Reports of signals heard
+    Fetched on request from the Reverse Beacon Network, https://www.reversebeacon.net
+    "Data from the RBN are freely available for study and analysis."
+
 Map outlines
     Natural Earth, public domain: https://www.naturalearthdata.com
 

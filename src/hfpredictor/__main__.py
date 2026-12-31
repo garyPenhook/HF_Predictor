@@ -9,6 +9,7 @@ from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from hfpredictor.app_paths import find_engine
+from hfpredictor.data.heard import HeardStore
 from hfpredictor.data.places import load_places
 from hfpredictor.engine.circuit import predict_circuit
 from hfpredictor.engine.coverage import map_key, read_map, run_map
@@ -81,6 +82,7 @@ def main() -> int:
         SettingsStore(settings / "settings.json"),
         settings / "sunspots.json",
         map_work=map_work,
+        heard=HeardStore(cache / "heard", places),
     )
     window.show()
     if args.self_test:

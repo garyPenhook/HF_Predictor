@@ -1,6 +1,6 @@
 # HF Predictor: design plan
 
-Date: 2026-12-31. Status: draft for review. Stages 0 to 2b are built.
+Date: 2026-12-31. Status: draft for review. Stages 0 to 2c are built.
 
 "HF Predictor" is a working name. It is used only in the folder name and the window title until a final name is chosen.
 
@@ -319,9 +319,29 @@ About 300 receivers worldwide report the CW signals they hear, 440,000 on 29 Dec
 
 - RBN's "db" value is not a signal-to-noise ratio: it compares a 50 Hz slice with everything in up to 200 kHz, scaled to 500 Hz. It falls when a band is busy. So it is never put into VOACAP or compared with its SNR; only "heard" is used.
 - Not heard does not mean closed: perhaps nobody was sending or listening. The chart shows "heard" or nothing, never "closed".
-- Source: the daily files, about 4 MB each. RBN says its data are "freely available for study and analysis" and asks for ideas and results in return. It asks end users not to connect to its live feed, so that is not used.
+- Source: the daily files, about 5 MB each and up to 12 MB in a contest, for the last three days. RBN says its data are "freely available for study and analysis" and asks for ideas and results in return. It asks end users not to connect to its live feed, so that is not used.
 - Fetched only when asked. Call signs are not kept, only counts by area, band and hour.
-- The files name each station's country, not its position. Receiver positions need a source first.
+- RBN's own status page gives the grid square of nearly every receiver, about 98% of the reports of 29 December.
+- The files name each sender's country, not its position. A sender counts as at the middle of its country, or of its call area in the United States, Canada, Russia, Brazil and Australia. Special call signs with two digits together, such as RT27NY, are left out in those countries.
+- "Near an end" is within 1,000 km, or a fifth of the path if that is less. Paths under 1,500 km are not judged. Reports in either direction count.
+- A call sign reported only once in a day on a band is not believed: it is often a misread one. Three American senders are needed, because many keep their call sign when they move.
+- Only Morse counts. There are no marks for the long path, another month or the broadcast bands, and the window says why.
+
+**Checked:** for 29 December the marks on four paths were the same as a separate, direct count from the file.
+
+**VOACAP and the NCDXF beacons, 29 December 2026.** 14 beacons and the 78 receivers that reported at least three of them, each hour and band, 87,552 cases. Both ends as vertical antennas, 100 W, 24 dB in 1 Hz needed, sunspot number 57:
+
+| VOACAP's reliability | Cases | Mean prediction | Heard |
+|---|---|---|---|
+| under 1% | 53,559 | 0% | 1% |
+| 1 to 10% | 13,510 | 4% | 4% |
+| 10 to 30% | 11,715 | 18% | 9% |
+| 30 to 50% | 3,651 | 37% | 17% |
+| 50 to 70% | 2,718 | 59% | 30% |
+| 70 to 90% | 1,739 | 78% | 41% |
+| 90% or more | 660 | 94% | 62% |
+
+The order is right: the better the prediction, the more was heard. The numbers are higher than what was heard. Part of that may be receivers that were not listening on the band in that hour, and real antennas and noise are not known. One day cannot settle it, so nothing in the program is adjusted.
 
 **Also:** the NCDXF beacons are in the same files, 12,861 reports on that day. Their positions and power are published, so they can test VOACAP itself on known paths.
 **Done when:** counts agree with a direct count from the day file; a path with no reports looks exactly as before; the beacon test is written down here.

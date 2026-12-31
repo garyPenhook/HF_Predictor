@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hf-predictor"
-version = "0.1.0"
+version = "0.2.0"
 description = "HF propagation prediction for hams and shortwave listeners, using VOACAP"
 requires-python = ">=3.11"
 license = "GPL-3.0-only"
