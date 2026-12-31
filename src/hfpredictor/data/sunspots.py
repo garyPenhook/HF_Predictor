@@ -4,27 +4,19 @@ import json
 import math
 import os
 import re
-import ssl
 import tempfile
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+
+from hfpredictor.data.download import download
 
 UPDATE_URL = "https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json"
 SUPPLIED = Path(__file__).with_name("sunspots.json")
 # VOACAP's ionosphere data uses the numbering from before 2015. The choices
 # are explained in docs/DESIGN.md, section 5.2.
 SCALES = {"0.7 (usual)": 0.7, "0.6 (ITU)": 0.6, "None": 1.0}
-_BUNDLES = (
-    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu, Arch
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # Fedora
-    "/etc/pki/tls/certs/ca-bundle.crt",  # older Fedora
-    "/etc/ssl/ca-bundle.pem",  # openSUSE
-    "/etc/ssl/cert.pem",
-)
-_MAX_BYTES = 5_000_000
 _MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
@@ -50,7 +42,7 @@ def load_sunspots(updated: Path) -> SunspotTable:
 
 def update_sunspots(updated: Path, fetch: Callable[[], bytes] | None = None) -> SunspotTable:
     """Download the public file and save it. Raises OSError or ValueError."""
-    entries = json.loads((fetch or _download)())
+    entries = json.loads((fetch or (lambda: download(UPDATE_URL)))())
     if not isinstance(entries, list):
         raise ValueError("The sunspot file has an unexpected layout")
     try:
@@ -73,27 +65,6 @@ def update_sunspots(updated: Path, fetch: Callable[[], bytes] | None = None) -> 
         Path(name).unlink(missing_ok=True)
         raise
     return table
-
-
-def _certificates() -> ssl.SSLContext:
-    """A packaged program looks where the build system kept its certificates.
-
-    Other Linux systems keep them elsewhere, so add the first bundle found.
-    """
-    context = ssl.create_default_context()
-    for bundle in _BUNDLES:
-        if os.path.isfile(bundle):
-            context.load_verify_locations(bundle)
-            break
-    return context
-
-
-def _download() -> bytes:
-    with urllib.request.urlopen(UPDATE_URL, timeout=15, context=_certificates()) as reply:
-        content = reply.read(_MAX_BYTES + 1)
-    if len(content) > _MAX_BYTES:
-        raise ValueError("The sunspot file is far larger than expected")
-    return content
 
 
 def _read(path: Path) -> SunspotTable:

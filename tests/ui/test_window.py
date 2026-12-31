@@ -4,7 +4,7 @@ import json
 import threading
 import time
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from hfpredictor.__main__ import _lock
 from hfpredictor.data.places import Place
+from hfpredictor.data.space_weather import SpaceWeather
 from hfpredictor.data.sunspots import SunspotTable
 from hfpredictor.engine.runner import EngineCancelled, EngineFailed
 from hfpredictor.model.circuit import (
@@ -37,6 +38,14 @@ PLACES = [
     Place("Aberdeen", "SD, USA", Location(45.5, -98.5, "Aberdeen, SD, USA")),
     Place("Aberdeen", "Scotland", Location(57.2, -2.1, "Aberdeen, Scotland")),
 ]
+NOW = datetime(2026, 12, 31, 14, 5, tzinfo=UTC)
+CALM = SpaceWeather(NOW, NOW, 113, 19, 3.0, 0, 0, 0, 0)
+
+
+def no_internet():
+    raise OSError("no internet")
+
+
 CELL = Cell("2F2", 8.1, 0.9, 10, -110, -160, 50, 0.95, 2.5, 1.5)
 
 
@@ -91,8 +100,7 @@ def open_window(app, engine, tmp_path):
             PLACES,
             SettingsStore(tmp_path / "settings.json"),
             tmp_path / "sunspots.json",
-            clock=lambda: datetime(2026, 12, 31, 14, 5, tzinfo=UTC),
-            **options,
+            **{"fetch_weather": no_internet, "clock": lambda: NOW} | options,
         )
         window._pause.setInterval(1)
         window.show()
@@ -468,6 +476,118 @@ def test_update_success_and_failure(open_window):
     button.click()
     wait_for(button.isEnabled)
     assert "120 (84 used)" in window.inputs.sunspot_label.text()
+
+
+# Space weather
+
+
+def test_nothing_is_fetched_until_asked(open_window):
+    calls = []
+    window = open_window(fetch_weather=lambda: calls.append(1) or CALM)
+    set_path(window)
+    wait_for(fresh(window))
+    assert calls == []
+    assert window.space_weather.values.text() == "Not fetched"
+    window.space_weather.button.click()
+    wait_for(window.space_weather.button.isEnabled)
+    assert calls == [1]
+    assert "Solar flux 113   A 19   K 3.0" in window.space_weather.values.text()
+    assert window.space_weather.advice.text() == ""
+
+
+def test_space_weather_never_changes_the_prediction(open_window, engine):
+    window = open_window(fetch_weather=lambda: replace(CALM, blackout=3, storm=4))
+    set_path(window)
+    wait_for(fresh(window))
+    runs, request = len(engine.requests), window.inputs.request()
+    window.space_weather.button.click()
+    wait_for(window.space_weather.button.isEnabled)
+    advice = window.space_weather.advice.text()
+    assert "Strong radio blackout" in advice and "Severe geomagnetic storm" in advice
+    assert "without this" in advice
+    assert len(engine.requests) == runs and window.inputs.request() == request
+    assert not window.chart.stale
+
+
+def test_failed_fetch_keeps_the_last_numbers_until_they_are_old(open_window):
+    outcomes, now = [CALM], [NOW]
+
+    def fetch():
+        if not outcomes:
+            raise OSError("no internet")
+        return outcomes.pop()
+
+    window = open_window(fetch_weather=fetch, clock=lambda: now[0])
+    bar = window.space_weather
+    for _ in range(2):
+        bar.button.click()
+        wait_for(bar.button.isEnabled)
+    assert "no internet" in bar.advice.text() and "last ones" in bar.advice.text()
+    assert "Solar flux 113" in bar.values.text() and "old" not in bar.values.text()
+    now[0] += timedelta(hours=7)
+    window._clock_moved()
+    assert "(old)" in bar.values.text() and "2026-12-31 14:05" in bar.values.toolTip()
+
+
+def test_an_old_blackout_does_not_look_current(open_window):
+    now = [NOW]
+    weather = replace(CALM, blackout=3, storm_expected=4)
+    window = open_window(fetch_weather=lambda: weather, clock=lambda: now[0])
+    bar = window.space_weather
+    bar.button.click()
+    wait_for(bar.button.isEnabled)
+    assert "wide blackout" in bar.advice.text() and "severe" in bar.advice.text()
+    now[0] += timedelta(hours=2)
+    window._clock_moved()
+    assert bar.advice.text() == "The blackout and storm levels are old. Get them again."
+
+
+def test_no_scroll_bars_at_the_usual_size(window):
+    set_path(window)
+    wait_for(fresh(window))
+    for _ in range(5):
+        QApplication.processEvents()
+    scroll = window.tabs.widget(0)
+    assert scroll.verticalScrollBar().maximum() == 0
+    assert scroll.horizontalScrollBar().maximum() == 0
+
+
+def test_news_never_resizes_the_window(open_window):
+    everything = replace(CALM, blackout=5, radiation=5, storm=4, storm_expected=5)
+    window = open_window(fetch_weather=lambda: everything)
+    set_path(window)
+    wait_for(fresh(window))
+    window.resize(window.minimumSizeHint())
+    for _ in range(5):  # let wrapped lines settle first
+        QApplication.processEvents()
+    before, least = window.size(), window.minimumSizeHint().height()
+    window.space_weather.button.click()
+    wait_for(window.space_weather.button.isEnabled)
+    for _ in range(5):
+        QApplication.processEvents()
+    assert window.size() == before
+    assert window.minimumSizeHint().height() == least <= 600
+
+
+def test_keep_updated_is_remembered_and_never_doubles(open_window):
+    go, calls = threading.Event(), []
+
+    def fetch():
+        calls.append(1)
+        go.wait(5)
+        return CALM
+
+    first = open_window(fetch_weather=fetch)
+    first.space_weather.keep.setChecked(True)
+    first.space_weather.refresh()  # the timer, while the first is still running
+    wait_for(lambda: calls)
+    first.close()  # must not wait for the internet
+    assert calls == [1] and not first.space_weather._timer.isActive()
+    go.set()
+    second = open_window(fetch_weather=fetch)
+    assert second.space_weather.keep.isChecked()
+    wait_for(second.space_weather.button.isEnabled)
+    assert len(calls) == 2
 
 
 # Keeping

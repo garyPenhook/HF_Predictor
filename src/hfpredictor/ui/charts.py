@@ -104,7 +104,7 @@ class BandChart(_HourChart):
         self.setAccessibleName("Chart of bands by hour. Use the arrow keys to move.")
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(560, 240)
+        return QSize(560, 210)
 
     def set_result(self, result: CircuitResult) -> None:
         self.result = result
@@ -229,12 +229,12 @@ class MufChart(_HourChart):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(130)
+        self.setMinimumHeight(100)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setAccessibleName("Chart of the maximum usable frequency and the best band by hour")
 
     def sizeHint(self) -> QSize:
-        return QSize(560, 170)
+        return QSize(560, 100)
 
     def set_result(self, result: CircuitResult) -> None:
         self.result = result

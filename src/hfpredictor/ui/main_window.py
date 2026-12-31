@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from hfpredictor.data.places import Place
+from hfpredictor.data.space_weather import SpaceWeather, fetch_space_weather
 from hfpredictor.data.sunspots import SunspotTable, load_sunspots, update_sunspots
 from hfpredictor.engine.runner import EngineError
 from hfpredictor.model.circuit import CircuitRequest, CircuitResult, Usability
@@ -41,6 +42,7 @@ from hfpredictor.ui.inputs import (
 )
 from hfpredictor.ui.location_input import SavedPlaces
 from hfpredictor.ui.settings_store import SettingsStore
+from hfpredictor.ui.space_weather_bar import SpaceWeatherBar
 
 TITLE = "HF Predictor"
 TYPING_PAUSE_MS = 300
@@ -60,6 +62,7 @@ class MainWindow(QMainWindow):
         store: SettingsStore,
         sunspot_file: Path,
         update: Callable[[Path], SunspotTable] = update_sunspots,
+        fetch_weather: Callable[[], SpaceWeather] = fetch_space_weather,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         super().__init__()
@@ -75,6 +78,7 @@ class MainWindow(QMainWindow):
         self.inputs = InputPanel(self.saved, load_sunspots(sunspot_file))
         self.chart = BandChart()
         self.muf_chart = MufChart()
+        self.space_weather = SpaceWeatherBar(clock, fetch_weather)
         self._arrange()
 
         self._service = LatestOnly(work, self._answered.emit)
@@ -90,6 +94,7 @@ class MainWindow(QMainWindow):
         self.inputs.changed.connect(self._inputs_changed)
         self.inputs.update_sunspots.connect(self._start_update)
         self.saved.on_change(self._save_pause.start)
+        self.space_weather.changed.connect(self._save_pause.start)
         self.chart.selected.connect(lambda hour, band: self._show_selection())
 
         if isinstance(state.get("inputs"), dict):
@@ -104,6 +109,7 @@ class MainWindow(QMainWindow):
         self._clock_moved()
         self.chart.selection = (self.chart.now_hour, 0)
         self._minute.start()
+        self.space_weather.keep.setChecked(state.get("space_weather") is True)
         self._inputs_changed()
 
     # Layout
@@ -134,13 +140,25 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(scroll, 1)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._circuit_tab(), "Circuit")
+        circuit = QScrollArea()  # scrolls only on small screens
+        circuit.setWidget(self._circuit_tab())
+        circuit.setWidgetResizable(True)
+        circuit.setFrameShape(QFrame.Shape.NoFrame)
+        # Keep the tab's own background, against which the legend was chosen.
+        circuit.viewport().setAutoFillBackground(False)
+        circuit.widget().setAutoFillBackground(False)
+        self.tabs.addTab(circuit, "Circuit")
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self.tabs)
         splitter.setStretchFactor(1, 1)
         splitter.setChildrenCollapsible(False)
-        self.setCentralWidget(splitter)
+        whole = QWidget()
+        layout = QVBoxLayout(whole)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.space_weather)
+        layout.addWidget(splitter, 1)
+        self.setCentralWidget(whole)
 
     def _circuit_tab(self) -> QWidget:
         self.heading = QLabel()
@@ -173,8 +191,8 @@ class MainWindow(QMainWindow):
         self.metric_buttons[Metric.SNR].setChecked(True)
         self.unit = QLabel()
         metrics.addSpacing(8)
-        metrics.addWidget(self.unit)
-        metrics.addStretch(1)
+        self.unit.setWordWrap(True)
+        metrics.addWidget(self.unit, 1)
 
         self.legend = {}
         legend = QHBoxLayout()
@@ -345,6 +363,7 @@ class MainWindow(QMainWindow):
         hour = self._clock().hour
         self.chart.set_now(hour)
         self.muf_chart.set_now(hour)
+        self.space_weather.show_state()
         self._show_selection()
 
     def _save_report(self) -> None:
@@ -395,6 +414,7 @@ class MainWindow(QMainWindow):
                 {
                     "inputs": self.inputs.state(),
                     "saved": [location_to_state(place) for place in self.saved.own],
+                    "space_weather": self.space_weather.keep.isChecked(),
                     "size": [self.width(), self.height()],
                 }
             )
@@ -404,6 +424,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self._pause.stop()
         self._minute.stop()
+        self.space_weather.stop()
         self._save()
         self._service.close()
         super().closeEvent(event)

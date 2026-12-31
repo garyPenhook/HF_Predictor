@@ -21,7 +21,7 @@ It uses VOACAP, the same prediction engine ACE-HF used. It is a new program with
 
 ### Not in version 1
 
-- Live band conditions, spots, or a forecast for one particular day.
+- Live band conditions, spots, or a forecast for one particular day. NOAA's current space weather is shown beside the prediction but never changes it (section 4.5).
 - Logging, rig control, or contest scoring.
 - macOS, phones, or a web version.
 - 160 m and 6 m. The engine's antenna range is 2 to 30 MHz.
@@ -127,6 +127,15 @@ One resizable window. The left panel holds the inputs. The right side has three 
 ### 4.4 Settings
 
 Station location, usual power and antennas, noise level, mode requirements, sunspot scaling, map detail, colours, and number of processor cores to use.
+
+### 4.5 Space weather
+
+A line across the top shows today's solar flux, A and K indices, and any radio blackout or geomagnetic storm, with the time NOAA issued them. During a storm or blackout, or when a stronger storm is expected, a second line says what NOAA states it does to HF, and that the chart does not include it.
+
+- VOACAP predicts a typical day of a month. These numbers are never put into it.
+- Nothing is fetched until asked. "Get from NOAA" fetches once. "Keep updated" fetches at start and every 15 minutes, and is off at first.
+- Without internet the last numbers stay, with a message. Flux, A and K are marked "old" after 6 hours. Blackout and storm levels carry their own time and are old after 1 hour; their warnings then disappear.
+- Sources: NOAA's 3-hourly bulletin `wwv.txt` and `noaa-scales.json`. The one-minute K file is not used: it showed false zeros on 31 December 2026.
 
 ## 5. How predictions are set up
 
@@ -280,6 +289,13 @@ Model, input writer, runner, circuit reader, Circuit tab, places, sunspots, sett
 Map jobs, cache, both directions, animation, two projections, export.
 **Done when:** the current hour appears in about a second for one frequency on this PC; changing an input during a run never leaves an old map on screen; map values match the Circuit tab at the same place, within the engine's rounding.
 
+### Stage 2b: MUF now
+
+A second line on the lower Circuit chart: the usable frequency on this path today, from live measurements of the ionosphere, beside VOACAP's monthly one. It never changes VOACAP's numbers. Like space weather (section 4.5), it is fetched only when asked, shows its own time, and disappears when old.
+
+**First:** find a source whose terms allow use in another program, such as KC2G's maps or the GIRO stations, or ask its owner. Without permission this stage is dropped.
+**Done when:** the source and its terms are written down here; the line agrees with the source's own figures at the same place and time; without internet the Circuit tab works as before.
+
 ### Stage 3: group chart
 
 Up to 18 paths, clock following, look-ahead, saved groups.
@@ -350,6 +366,8 @@ If no volunteer is found, the Windows version is released marked "beta" and the 
 - VOACAP input advice: <https://www.voacap.com/2023/voacap-windows-input.html>
 - FT8 and WSPR requirements: <https://voacap.blogspot.com/2018/04>
 - Sunspot scaling: ITU-R P.371-9, <https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.371-9-202308-I!!PDF-E.pdf>; SILSO, <https://www.sidc.be/SILSO/newdataset>
+- Live ionosphere maps, possible source: <https://hamsci.org/sites/default/files/publications/2021_HamSCI/20210320_1700z-Andrew_Rodland_KC2G.pdf>
+- Space weather: <https://services.swpc.noaa.gov/text/wwv.txt>, <https://services.swpc.noaa.gov/products/noaa-scales.json>; effects on HF, <https://www.spaceweather.gov/noaa-scales-explanation>
 - Sunspot predictions: <https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json>
 - Broadcast schedules: <http://www.eibispace.de/dx/README.TXT>
 - Beacons: <https://www.ncdxf.org/beacon/beaconschedule.html>

@@ -15,6 +15,8 @@ Shows when and where shortwave radio paths open, for hams and shortwave listener
 
 Each end of the path can be a place (country, call sign prefix, city or broadcast site), a grid square of 2, 4 or 6 characters, or coordinates. Any location can be saved under a name.
 
+A line at the top can show today's space weather from NOAA: solar flux, A and K indices, radio blackouts and storms. It is kept apart from the predictions, which are for a typical day of the month.
+
 ![The Circuit tab, showing which bands open at which hour from Connecticut to Munich](docs/images/circuit.png)
 
 ## Download
