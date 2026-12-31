@@ -39,5 +39,7 @@ jobs:
           version=${TAG#v}
           mv linux/hf-predictor-linux.tar.gz "hf-predictor-$version-linux.tar.gz"
           mv windows/hf-predictor-windows.zip "hf-predictor-$version-windows.zip"
-          sha256sum hf-predictor-* | tee SHA256SUMS.txt
-          gh release upload "$TAG" hf-predictor-* SHA256SUMS.txt --clobber
+          mv "windows/hf-predictor-$version-setup.exe" "linux/hf-predictor_${version}_amd64.deb" \
+            "linux/HF-Predictor-$version-x86_64.AppImage" .
+          sha256sum hf-predictor[-_]* HF-Predictor-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" hf-predictor[-_]* HF-Predictor-* SHA256SUMS.txt --clobber

@@ -39,6 +39,7 @@ from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
 from hfpredictor.ui.choice_button import ChoiceButton
 from hfpredictor.ui.coverage_tab import CoverageTab, MapWork
 from hfpredictor.ui.group_tab import GroupTab
+from hfpredictor.ui.guide import GuideWindow
 from hfpredictor.ui.heard_bar import HeardBar
 from hfpredictor.ui.inputs import (
     InputPanel,
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
         self._ionosphere: list[IonosphereMap] = []  # the last day, oldest first
         self.heard = HeardBar(heard, clock) if heard is not None else None
         self.coverage: CoverageTab | None = None
+        self._guide: GuideWindow | None = None
         self._workers = max(1, (os.cpu_count() or 2) - 1)
         self.group = GroupTab(self.inputs, work, self._workers)
         self._arrange(map_work)
@@ -177,6 +179,9 @@ class MainWindow(QMainWindow):
             self.coverage = CoverageTab(self.inputs, map_work, self._workers)
             self.tabs.addTab(self.coverage, "Coverage map")
         self.tabs.addTab(self.group, "Group chart")
+        self.guide_button = QPushButton("Guide")
+        self.guide_button.clicked.connect(self._show_guide)
+        self.tabs.setCornerWidget(self.guide_button)
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self.tabs)
@@ -289,6 +294,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.muf_chart, 1)
         layout.addLayout(numbers)
         return tab
+
+    def _show_guide(self) -> None:
+        """Beside the program, not in front of it, so that both can be used."""
+        if self._guide is None:
+            self._guide = GuideWindow()
+        self._guide.show()
+        self._guide.raise_()
+        self._guide.activateWindow()
 
     def _show_listener(self) -> None:
         swl = self.inputs.listener is Listener.SWL
@@ -522,6 +535,8 @@ class MainWindow(QMainWindow):
         self._pause.stop()
         self._minute.stop()
         self.space_weather.stop()
+        if self._guide is not None:
+            self._guide.close()  # an open window would keep the program running
         self._save()
         if self.coverage is not None:
             self.coverage.close_service()

@@ -31,7 +31,14 @@ Each path in a group keeps its own antennas, power, mode and bands. The chart fo
 
 ## Download
 
-Test versions are on the [releases page](https://github.com/garyPenhook/HF_Predictor/releases). Unpack the file and start `hf-predictor` (Linux) or `hf-predictor.exe` (Windows) in its folder. Nothing else needs to be installed. The Linux package needs Ubuntu 24.04 or a system at least as new (glibc 2.39). The Windows program is not signed, so Windows may warn about it.
+From the [releases page](https://github.com/garyPenhook/HF_Predictor/releases):
+
+- **Windows 10 or 11:** the `setup.exe`. It needs no administrator. It is not signed, so Windows may warn about it: choose "More info", then "Run anyway".
+- **Debian, Ubuntu and relatives:** the `.deb`, installed with `sudo apt install ./hf-predictor_*.deb`.
+- **Other Linux systems:** the `.AppImage`. Allow it to run as a program, then start it.
+- The `.zip` and `.tar.gz` files run from any folder without installing.
+
+Linux systems must be at least as new as Ubuntu 24.04 (glibc 2.39). How to use the program is in the [guide](src/hfpredictor/data/guide.md), which is also behind its "Guide" button.
 
 ## Licence
 
@@ -48,6 +55,6 @@ python3 -m pytest
 PYTHONPATH=src python3 -m hfpredictor
 ```
 
-`packaging/build_package.py --test --archive` makes a package that needs no Python or Fortran, using PyInstaller, and checks that it starts. A Linux package needs a system at least as new as the one it was built on.
+`packaging/build_package.py --test --archive` makes a package that needs no Python or Fortran, using PyInstaller, and checks that it starts. A Linux package needs a system at least as new as the one it was built on. `packaging/build_installers.py` then makes the installers: the `.deb` and AppImage on Linux, or the setup program on Windows, where it needs Inno Setup 6.
 
 Tests for an engine that has not been built are skipped, and pytest says so with `-rs`. The first Windows test on Linux creates a private Wine folder in `build/wine` (about 1.7 GB). It can be deleted at any time.

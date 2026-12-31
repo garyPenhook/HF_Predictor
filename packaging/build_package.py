@@ -21,7 +21,11 @@ WINDOWS = os.name == "nt"
 ENGINE = ROOT / "build" / "engine" / ("windows" if WINDOWS else "linux")
 PROGRAM = "hf-predictor.exe" if WINDOWS else "hf-predictor"
 UNUSED = ("numpy", "tkinter", "PIL._avif", "PIL._webp", "PIL._imagingcms", "PIL._imagingtk")
-DATA = sorted((ROOT / "src" / "hfpredictor" / "data").glob("*.json"))
+DATA = [
+    file
+    for kind in ("*.json", "*.md", "*.png")
+    for file in sorted((ROOT / "src" / "hfpredictor" / "data").glob(kind))
+]
 
 
 def build() -> Path:
@@ -31,6 +35,7 @@ def build() -> Path:
         [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
             "--name", "hf-predictor",
+            "--icon", str(ROOT / "packaging" / "icon.ico"),
             "--paths", str(ROOT / "src"),
             # Pillow offers these; saving a GIF needs none of them.
             *(f"--exclude-module={name}" for name in UNUSED),

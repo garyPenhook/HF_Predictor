@@ -2,7 +2,7 @@
 
 Date: 2026-12-31. Status: draft for review. Stages 0 to 3 are built.
 
-"HF Predictor" is a working name. It is used only in the folder name and the window title until a final name is chosen.
+The name "HF Predictor" is final (31 December 2026).
 
 ## 1. What this is and why
 
@@ -357,6 +357,12 @@ Up to 18 paths, clock following, look-ahead, saved groups.
 ### Stage 4: release 1.0
 
 Windows installer, Linux AppImage and `.deb`, short user guide, notices file.
+- **Windows:** an Inno Setup installer, for one user, without an administrator. Installing over an older version replaces it.
+- **Linux:** the AppImage tools are fetched in fixed versions and checked. The `.deb` names the system libraries it needs.
+- **Guide:** `src/hfpredictor/data/guide.md`, behind the "Guide" button and on GitHub.
+- **Tests:** every push installs, runs and removes the packages, the Linux ones in a new Ubuntu 24.04 container without a network.
+- Saved places, groups and settings stay after uninstalling. The guide says where they are.
+
 **Done when:** each package installs, runs offline and uninstalls cleanly on a system with no Python or Fortran, and a volunteer has tried the Windows one.
 
 ### After 1.0, in this order
@@ -405,8 +411,7 @@ If no volunteer is found, the Windows version is released marked "beta" and the 
 
 **Still needed from Gary:**
 
-1. The program's name, before stage 4.
-2. A volunteer with Windows to try the beta, before 1.0. Gary has no Windows PC.
+1. A volunteer with Windows to try the beta, before 1.0. Gary has no Windows PC.
 
 **Left to the builder:** chart drawing details, exact colours, file layout inside each folder, wording of messages.
 

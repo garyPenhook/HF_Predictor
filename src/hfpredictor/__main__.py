@@ -6,8 +6,10 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+import hfpredictor
 from hfpredictor.app_paths import find_engine
 from hfpredictor.data.heard import HeardStore
 from hfpredictor.data.places import load_places
@@ -22,6 +24,9 @@ from hfpredictor.ui.main_window import TITLE, MainWindow
 from hfpredictor.ui.settings_store import SettingsStore
 
 SELF_TEST_SECONDS = 25
+# Not from __file__: in a package this file lies outside the hfpredictor folder.
+ICON = Path(hfpredictor.__file__).parent / "data" / "icon.png"
+RUNNING = "HFPredictorRunning"  # also in packaging/windows.iss
 
 
 def main() -> int:
@@ -36,6 +41,8 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName("hf-predictor")
     app.setApplicationDisplayName(TITLE)
+    app.setDesktopFileName("hf-predictor")  # so that Linux finds the menu entry's icon
+    app.setWindowIcon(QIcon(str(ICON)))
 
     if args.self_test:
         args.self_test.mkdir(parents=True, exist_ok=True)
@@ -49,6 +56,7 @@ def main() -> int:
     if lock is None:
         QMessageBox.information(None, TITLE, f"{TITLE} is already running.")
         return 0
+    running = _announce()  # noqa: F841  (held until the program ends)
     jobs = cache / "jobs"
     try:
         install = find_engine()
@@ -103,6 +111,20 @@ def _lock(folder: Path) -> QLockFile | None:
     return None
 
 
+def _announce() -> object:
+    """Let the Windows installer see that the program is open.
+
+    Otherwise it would remove files that are in use, and leave half of them.
+    """
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    create = ctypes.WinDLL("kernel32").CreateMutexW
+    create.restype = ctypes.c_void_p
+    return create(None, False, RUNNING)
+
+
 def _self_test(app: QApplication, window: MainWindow, folder: Path) -> int:
     window.inputs.start.set_location(parse_grid("IO91wm"), Entry.GRID)
     window.inputs.end.set_location(parse_grid("PM95vq"), Entry.GRID)
@@ -128,8 +150,10 @@ def _self_test(app: QApplication, window: MainWindow, folder: Path) -> int:
     check.start()
     QTimer.singleShot(SELF_TEST_SECONDS * 1000, lambda: app.exit(2))
     code = app.exec()
+    if app.windowIcon().pixmap(32).isNull():
+        code = 3
     # A Windows program without a console cannot print.
-    outcome = "passed" if code == 0 else f"failed: {window.status.text()}"
+    outcome = "passed" if code == 0 else f"failed ({code}): {window.status.text()}"
     (folder / "result.txt").write_text(outcome, encoding="utf-8")
     window.close()
     return code

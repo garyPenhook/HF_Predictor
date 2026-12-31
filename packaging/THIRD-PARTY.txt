@@ -23,6 +23,10 @@ Pillow
     Copyright Jeffrey A. Clark and contributors, under the MIT-CMU licence:
     https://github.com/python-pillow/Pillow/blob/main/LICENSE
 
+AppImage runtime (only in the AppImage)
+    https://github.com/AppImage/type2-runtime
+    MIT License. Its text and the parts it contains: APPIMAGE-RUNTIME-LICENSE.txt
+
 Reports of signals heard
     Fetched on request from the Reverse Beacon Network, https://www.reversebeacon.net
     "Data from the RBN are freely available for study and analysis."

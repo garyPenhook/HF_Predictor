@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=HF Predictor
+GenericName=Shortwave propagation prediction
+Comment=See when and where shortwave radio paths open
+Exec=hf-predictor
+Icon=hf-predictor
+Terminal=false
+Categories=Network;HamRadio;
+Keywords=HF;propagation;VOACAP;ham;shortwave;
+StartupWMClass=hf-predictor
