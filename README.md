@@ -1,6 +1,8 @@
 # HF Predictor
 
 [![Tests](https://github.com/garyPenhook/HF_Predictor/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/garyPenhook/HF_Predictor/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/garyPenhook/HF_Predictor?include_prereleases)](https://github.com/garyPenhook/HF_Predictor/releases)
+[![Downloads](https://img.shields.io/github/downloads/garyPenhook/HF_Predictor/total)](https://github.com/garyPenhook/HF_Predictor/releases)
 [![Licence](https://img.shields.io/github/license/garyPenhook/HF_Predictor?label=licence)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 ![Linux and Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
@@ -14,6 +16,10 @@ Shows when and where shortwave radio paths open, for hams and shortwave listener
 Each end of the path can be a place (country, call sign prefix, city or broadcast site), a grid square of 2, 4 or 6 characters, or coordinates. Any location can be saved under a name.
 
 ![The Circuit tab, showing which bands open at which hour from Connecticut to Munich](docs/images/circuit.png)
+
+## Download
+
+Test versions are on the [releases page](https://github.com/garyPenhook/HF_Predictor/releases). Unpack the file and start `hf-predictor` (Linux) or `hf-predictor.exe` (Windows) in its folder. Nothing else needs to be installed. The Linux package needs a system about as new as Ubuntu 24.04. The Windows program is not signed, so Windows may warn about it.
 
 ## Licence
 

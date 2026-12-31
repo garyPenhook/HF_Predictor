@@ -44,6 +44,7 @@ def build() -> Path:
     shutil.copytree(ENGINE, package / "_internal" / "engine")
     shutil.copy(ROOT / "LICENSE", package / "LICENSE.txt")
     shutil.copy(ROOT / "engine" / "SOURCE.md", package / "ENGINE-SOURCE.txt")
+    shutil.copy(ROOT / "packaging" / "THIRD-PARTY.txt", package)
     return package
 
 
