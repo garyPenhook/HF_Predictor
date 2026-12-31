@@ -3,6 +3,7 @@
 import json
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -416,11 +417,14 @@ def test_the_save_dialog_knows_the_real_name(tab, tmp_path, monkeypatch, ending)
     seen = []
 
     def choose(dialog):
+        # The system's own dialog returns nothing unless it is really opened.
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
         dialog.selectFile(str(tmp_path / "map"))
         seen.append((dialog.defaultSuffix(), dialog.acceptMode()))
         seen.append(dialog.testOption(QFileDialog.Option.DontConfirmOverwrite))
         return 1
 
     monkeypatch.setattr(QFileDialog, "exec", choose)
-    assert tab._ask_name(ending, f"Map (*.{ending})") == str(tmp_path / f"map.{ending}")
+    name = tab._ask_name(ending, f"Map (*.{ending})")
+    assert Path(name) == tmp_path / f"map.{ending}"
     assert seen == [(ending, QFileDialog.AcceptMode.AcceptSave), False]
