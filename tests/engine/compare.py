@@ -1,5 +1,6 @@
 """Compare engine outputs value by value."""
 
+import re
 from itertools import accumulate, pairwise
 
 # Column widths of a map row, from outarea.for: 2i3, 2f10.4, 24a6
@@ -63,5 +64,14 @@ def map_differences(expected: str, actual: str) -> list[tuple[int, str]]:
 
 
 def assert_same_map(expected: str, actual: str) -> None:
-    found = map_differences(expected, actual)
-    assert max((units for units, _ in found), default=0) <= 1, found
+    """Allow 1 unit in the last digit, or 2 at the poles.
+
+    Bearings have no meaning at a pole, so rounding in the computer's maths
+    library shows up more there.
+    """
+    too_far = [
+        where
+        for units, where in map_differences(expected, actual)
+        if units > (2 if re.search(r" -?90\.0000 ", where) else 1)
+    ]
+    assert not too_far, too_far

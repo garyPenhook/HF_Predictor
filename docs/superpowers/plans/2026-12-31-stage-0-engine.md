@@ -52,6 +52,6 @@ Interfaces:
 Files: `tests/engine/compare.py`, `tests/engine/test_engine.py`, `tests/engine/reference/`
 
 - [x] Cases: the upstream circuit, a "where am I heard" map and a "what can I hear" map, on Linux and on Windows under Wine.
-- [x] Tolerance: circuit against upstream's output, at most 0.1 per value and 2 rows of 628; circuit against our stored output, identical; maps, at most one unit in the last printed digit.
+- [x] Tolerance: circuit against upstream's output, at most 0.1 per value and 2 rows of 628; circuit against our stored output, identical; maps, at most one unit in the last printed digit, or two at the poles.
 - [x] The engine behaviours in section 2 each have a test with the real engine.
 - [x] Windows tests skip with a stated reason when Wine or the Windows build is absent.

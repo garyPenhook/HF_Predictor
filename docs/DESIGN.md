@@ -41,8 +41,8 @@ These tests used throwaway copies in a scratch folder. Nothing was installed.
 | Question | Result |
 | --- | --- |
 | Is the engine free to use? | Yes. VOACAP is US government work, and the changes in the `voacapl` version are CC0. Two small helper programs in the package are GPL-3; this project will not use them. |
-| Does it build for Windows? | Yes. It cross-compiled from this Linux PC into one 1.6 MB program that needs only standard Windows system files. It ran under Wine. It has not been run on real Windows. |
-| Do Windows and Linux agree? | The reference circuit was identical in every value compared. A 31 x 31 map differed in 2 of 964 rows, in the last digit. |
+| Does it build for Windows? | Yes. It cross-compiled from this Linux PC into one 1.6 MB program that needs only standard Windows system files. It ran under Wine, and in stage 0 passed every engine test on GitHub's Windows machine. |
+| Do Windows and Linux agree? | The reference circuit was identical in every value compared. A 31 x 31 map differed in 2 of 964 rows, in the last digit. Two Linux computers can differ as much; at the South Pole one value differed by 2 in the last digit. |
 | Does it match the supplied reference output? | Yes, after a fix in stage 0: 2 of 628 rows differ, by at most 0.1. Before it, 94 rows differed by up to 2 units, because upstream voacapl never finds its magnetic pole file. The Debian package has the same fault. |
 | How fast is one circuit? | About 0.01 s for the 24-hour reference circuit. |
 | How fast are maps? | 24 hourly world maps, 61 x 61 points, one frequency: 6.6 s using 5 of 6 cores. Ten frequencies should take about a minute (estimated from that, not measured). |
@@ -326,8 +326,7 @@ If no volunteer is found, the Windows version is released marked "beta" and the 
 **Still needed from Gary:**
 
 1. The program's name, before stage 4.
-2. Permission to put the project on GitHub, public or private, at the end of stage 0. The Windows tests and installer depend on it.
-3. A volunteer with Windows to try the beta, before 1.0. Gary has no Windows PC.
+2. A volunteer with Windows to try the beta, before 1.0. Gary has no Windows PC.
 
 **Left to the builder:** chart drawing details, exact colours, file layout inside each folder, wording of messages.
 
