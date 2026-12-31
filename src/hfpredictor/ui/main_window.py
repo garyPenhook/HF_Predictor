@@ -5,7 +5,7 @@ import os
 import shutil
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -25,12 +25,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hfpredictor.data.glotec import IonosphereMap, fetch_ionosphere
 from hfpredictor.data.places import Place
 from hfpredictor.data.space_weather import SpaceWeather, fetch_space_weather
 from hfpredictor.data.sunspots import SunspotTable, load_sunspots, update_sunspots
 from hfpredictor.engine.runner import EngineError
 from hfpredictor.model.circuit import CircuitRequest, CircuitResult, Usability
 from hfpredictor.model.location import Location, format_coordinates
+from hfpredictor.model.muf_now import muf_now
 from hfpredictor.service.predictor import Answer, LatestOnly
 from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
 from hfpredictor.ui.choice_button import ChoiceButton
@@ -66,6 +68,7 @@ class MainWindow(QMainWindow):
         update: Callable[[Path], SunspotTable] = update_sunspots,
         map_work: MapWork | None = None,
         fetch_weather: Callable[[], SpaceWeather] = fetch_space_weather,
+        fetch_map: Callable[[float], IonosphereMap] = fetch_ionosphere,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         super().__init__()
@@ -81,7 +84,8 @@ class MainWindow(QMainWindow):
         self.inputs = InputPanel(self.saved, load_sunspots(sunspot_file))
         self.chart = BandChart()
         self.muf_chart = MufChart()
-        self.space_weather = SpaceWeatherBar(clock, fetch_weather)
+        self.space_weather = SpaceWeatherBar(clock, fetch_weather, fetch_map)
+        self._ionosphere: list[IonosphereMap] = []  # the last day, oldest first
         self.coverage: CoverageTab | None = None
         self._arrange(map_work)
 
@@ -99,6 +103,7 @@ class MainWindow(QMainWindow):
         self.inputs.update_sunspots.connect(self._start_update)
         self.saved.on_change(self._save_pause.start)
         self.space_weather.changed.connect(self._save_pause.start)
+        self.space_weather.ionosphere.connect(self._add_ionosphere)
         if self.coverage is not None:
             self.coverage.changed.connect(self._save_pause.start)
         self.chart.selected.connect(lambda hour, band: self._show_selection())
@@ -222,7 +227,15 @@ class MainWindow(QMainWindow):
             muf_legend.addWidget(Swatch(kind))
             muf_legend.addWidget(QLabel(text))
             muf_legend.addSpacing(10)
-        muf_legend.addStretch(1)
+        self._live_swatch, self.live = Swatch("live"), QLabel()
+        self.live.setToolTip(
+            "From NOAA's live map of the ionosphere, for this path. VOACAP's MUF is the "
+            "middle value for the month. Differences under about 15% mean little."
+        )
+        muf_legend.addWidget(self._live_swatch)
+        self.live.setWordWrap(True)  # so that it never widens the window
+        muf_legend.addWidget(self.live, 1)
+        self._live_swatch.hide()
 
         self.selection_title = QLabel()
         title_font = self.selection_title.font()
@@ -305,6 +318,7 @@ class MainWindow(QMainWindow):
         if first and best is not None:
             self.chart.selection = (self.chart.now_hour, best)
         self.muf_chart.set_result(answer.result)
+        self._show_live()
         self._set_stale(False)
         self.status.setText("")
         self._show_result()
@@ -312,9 +326,36 @@ class MainWindow(QMainWindow):
     def _set_stale(self, stale: bool) -> None:
         self.chart.set_stale(stale)
         self.muf_chart.set_stale(stale)
-        for label in (self.heading, self.details, self.selection_title, self.best_now,
+        for label in (self.live, self.heading, self.details, self.selection_title, self.best_now,
                       *self.values.values()):  # fmt: skip
             label.setEnabled(not stale)
+
+    def _add_ionosphere(self, found: IonosphereMap) -> None:
+        if not self._ionosphere or found.time > self._ionosphere[-1].time:
+            self._ionosphere.append(found)
+        self._show_live()
+
+    def _show_live(self) -> None:
+        """Today's MUF for the path on screen. It must vanish when it is old."""
+        now, result = self._clock(), self.chart.result
+        self._ionosphere = [one for one in self._ionosphere if now - one.time < timedelta(days=1)]
+        points = []
+        # Beside the prediction for another month it would mislead.
+        if self._ionosphere and result is not None and not self._ionosphere[-1].is_old(now):
+            ask = result.request
+            if (ask.year, ask.month) == (now.year, now.month):
+                points = [
+                    muf_now(one, ask.transmitter, ask.receiver, ask.long_path, ask.minimum_angle)
+                    for one in self._ionosphere
+                ]
+        self.muf_chart.set_live(points)
+        self._live_swatch.setVisible(bool(points))
+        text = ""
+        if points:
+            text = f"MUF now {points[-1].frequency:.1f} MHz ({points[-1].time:%H:%M} UTC)"
+            if not points[-1].measured:
+                text += ", few measurements there"
+        self.live.setText(text)
 
     def _show_result(self) -> None:
         result = self.chart.result
@@ -375,6 +416,7 @@ class MainWindow(QMainWindow):
         self.chart.set_now(hour)
         self.muf_chart.set_now(hour)
         self.space_weather.show_state()
+        self._show_live()
         if self.coverage is not None:
             self.coverage.set_now(hour)
         self._show_selection()

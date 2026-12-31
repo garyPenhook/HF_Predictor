@@ -2,16 +2,19 @@
 
 import enum
 import math
+from datetime import timedelta
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from hfpredictor.model.circuit import Cell, CircuitResult, Usability
-from hfpredictor.ui.theme import theme_for
+from hfpredictor.model.muf_now import MufNow
+from hfpredictor.ui.theme import Theme, theme_for
 
 LEFT, RIGHT = 62, 10
 STALE_OPACITY = 0.35
+LONGEST_GAP = timedelta(hours=1.5)  # in the line of live values
 
 
 class Metric(enum.Enum):
@@ -150,7 +153,9 @@ class BandChart(_HourChart):
             is_now = hour == self.now_hour
             painter.setPen(theme.ink if is_now else theme.soft_ink)
             if is_now:
-                painter.drawText(QRectF(x - 20, 2, width + 40, 16), Qt.AlignmentFlag.AlignCenter, "now")
+                painter.drawText(
+                    QRectF(x - 20, 2, width + 40, 16), Qt.AlignmentFlag.AlignCenter, "now"
+                )
             painter.drawText(QRectF(x, 19, width, 16), Qt.AlignmentFlag.AlignCenter, f"{hour:02d}")
 
         widest = max(
@@ -229,6 +234,7 @@ class MufChart(_HourChart):
 
     def __init__(self) -> None:
         super().__init__()
+        self.live: list[MufNow] = []
         self.setMinimumHeight(100)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setAccessibleName("Chart of the maximum usable frequency and the best band by hour")
@@ -241,15 +247,24 @@ class MufChart(_HourChart):
         self.stale = False
         self.update()
 
+    def set_live(self, live: list[MufNow]) -> None:
+        """Today's values for this path, oldest first."""
+        self.live = live
+        self.update()
+
     def _top_frequency(self) -> int:
-        highest = max(*self.result.muf, max(b.frequency for b in self.result.request.bands))
+        highest = max(
+            *self.result.muf,
+            *(band.frequency for band in self.result.request.bands),
+            *(point.frequency for point in self.live),
+        )
         return int(highest // 5 + 1) * 5
 
     def _y(self, frequency: float) -> float:
         height = self.height() - self.TOP - self.BOTTOM
         return self.height() - self.BOTTOM - height * frequency / self._top_frequency()
 
-    def _x(self, hour: int) -> float:
+    def _x(self, hour: float) -> float:
         return LEFT + hour * self.column_width() + (self.column_width() - BandChart.GAP) / 2
 
     def paintEvent(self, event) -> None:
@@ -287,6 +302,30 @@ class MufChart(_HourChart):
                 painter.setPen(QPen(theme.surface, 2))
                 painter.setBrush(theme.marker)
                 painter.drawEllipse(QPointF(self._x(hour), y), 5, 5)
+        self._draw_live(painter, theme)
+
+    def _draw_live(self, painter: QPainter, theme: Theme) -> None:
+        if not self.live:
+            return
+        path, last, places = QPainterPath(), None, []
+        for point in self.live:
+            place = QPointF(self._x(_live_hour(point)), self._y(point.frequency))
+            places.append(place)
+            joined = last is not None and point.time - last.time <= LONGEST_GAP
+            # Midnight is at the left edge, so the line starts again there.
+            if joined and point.time.date() == last.time.date():
+                path.lineTo(place)
+            else:
+                path.moveTo(place)
+            last = point
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(theme.ink, 1.5, Qt.PenStyle.DashLine))
+        painter.drawPath(path)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(theme.ink)
+        for place in places[:-1]:
+            painter.drawEllipse(place, 2.5, 2.5)
+        draw_diamond(painter, places[-1], theme)
 
     def mouseMoveEvent(self, event) -> None:
         hour = self.hour_at(event.position().x()) if self.result else None
@@ -295,11 +334,27 @@ class MufChart(_HourChart):
             return
         band = self.result.best_band(hour)
         best = self.result.request.bands[band].name if band is not None else "none"
+        live = ""
+        for point in self.live:
+            if round(_live_hour(point)) == hour:  # the column it is drawn in
+                live = f"MUF {point.frequency:.1f} MHz (live, {point.time:%Y-%m-%d %H:%M})\n"
         QToolTip.showText(
             event.globalPosition().toPoint(),
-            f"{hour:02d} UTC\nMUF {self.result.muf[hour]:.1f} MHz\nBest band: {best}",
+            f"{hour:02d} UTC\nMUF {self.result.muf[hour]:.1f} MHz (month)\n{live}Best band: {best}",
             self,
         )
+
+
+def _live_hour(point: MufNow) -> float:
+    """Whole hours are in the middle of their column. The last minutes stay in the last."""
+    return min(point.time.hour + point.time.minute / 60, 23.4)
+
+
+def draw_diamond(painter: QPainter, centre: QPointF, theme: Theme) -> None:
+    painter.setPen(QPen(theme.surface, 2))
+    painter.setBrush(theme.ink)
+    points = [centre + QPointF(x, y) for x, y in ((0, -7), (7, 0), (0, 7), (-7, 0))]
+    painter.drawPolygon(points)
 
 
 class Swatch(QWidget):
@@ -317,6 +372,9 @@ class Swatch(QWidget):
         if self._kind == "line":
             painter.setPen(QPen(theme.line, 2))
             painter.drawLine(0, 7, 18, 7)
+            return
+        if self._kind == "live":
+            draw_diamond(painter, QPointF(9, 7), theme)
             return
         painter.setPen(Qt.PenStyle.NoPen)
         if self._kind == "marker":

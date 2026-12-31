@@ -14,9 +14,14 @@ _BUNDLES = (
 _MAX_BYTES = 5_000_000
 
 
-def download(url: str) -> bytes:
-    """Raises OSError, or ValueError if the file is far too large."""
-    with urllib.request.urlopen(url, timeout=15, context=_certificates()) as reply:
+def download(url: str, last_bytes: int = 0) -> bytes:
+    """Raises OSError, or ValueError if the file is far too large.
+
+    With `last_bytes`, only the end is asked for, but a server may send it all.
+    """
+    headers = {"Range": f"bytes=-{last_bytes}"} if last_bytes else {}
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=15, context=_certificates()) as reply:
         content = reply.read(_MAX_BYTES + 1)
     if len(content) > _MAX_BYTES:
         raise ValueError("The downloaded file is far larger than expected")

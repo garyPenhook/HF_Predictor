@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hfpredictor.data.glotec import USUAL_FLUX, IonosphereMap, fetch_ionosphere
 from hfpredictor.data.space_weather import WORDS, SpaceWeather, fetch_space_weather
 
 REFRESH_MS = 15 * 60 * 1000
@@ -23,18 +24,24 @@ REFRESH_MS = 15 * 60 * 1000
 
 class SpaceWeatherBar(QWidget):
     changed = Signal()  # the "keep updated" choice
-    _done = Signal(object)  # carries the outcome to the main thread
+    ionosphere = Signal(object)  # a new IonosphereMap
+    # These carry the outcomes to the main thread, the weather first.
+    _done = Signal(object)
+    _map_done = Signal(object)
 
     def __init__(
         self,
         clock: Callable[[], datetime],
         fetch: Callable[[], SpaceWeather] = fetch_space_weather,
+        fetch_map: Callable[[float], IonosphereMap] = fetch_ionosphere,
     ):
         super().__init__()
         self._clock = clock
         self._fetch = fetch
+        self._fetch_map = fetch_map
         self._weather: SpaceWeather | None = None
         self._problem = ""
+        self._map_problem = ""
         self._busy = False
 
         title = QLabel("Space weather now")
@@ -46,9 +53,10 @@ class SpaceWeatherBar(QWidget):
         self.advice = QLabel()
         self.advice.setWordWrap(True)
         self.advice.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.keep = QCheckBox("Keep updated")
+        self.keep = QCheckBox("Keep updated (10 MB an hour)")
         self.keep.setToolTip("Fetch from NOAA every 15 minutes, also when the program starts")
         self.button = QPushButton("Get from NOAA")
+        self.button.setToolTip("Space weather, and the ionosphere map for the MUF now")
 
         # Two lines, scrolling if needed, so that news never resizes the window.
         news = QScrollArea()
@@ -70,7 +78,8 @@ class SpaceWeatherBar(QWidget):
 
         self._timer = QTimer(self, interval=REFRESH_MS)
         self._timer.timeout.connect(self.refresh)
-        self._done.connect(self._finished)
+        self._done.connect(self._weather_came)
+        self._map_done.connect(self._map_came)
         self.button.clicked.connect(self.refresh)
         self.keep.toggled.connect(self._keep_changed)
         self.show_state()
@@ -81,7 +90,8 @@ class SpaceWeatherBar(QWidget):
         self._busy = True
         self.button.setEnabled(False)
         self.button.setText("Getting…")
-        threading.Thread(target=self._work, daemon=True).start()
+        flux = self._weather.solar_flux if self._weather else USUAL_FLUX
+        threading.Thread(target=self._work, args=(flux,), daemon=True).start()
 
     def stop(self) -> None:
         self._timer.stop()
@@ -89,7 +99,7 @@ class SpaceWeatherBar(QWidget):
     def show_state(self) -> None:
         """Called every so often too, because the numbers grow old."""
         weather, now = self._weather, self._clock()
-        advice = [self._problem] if self._problem else []
+        advice = [text for text in (self._problem, self._map_problem) if text]
         if weather is None:
             self.values.setText("Not fetched")
         else:
@@ -125,25 +135,44 @@ class SpaceWeatherBar(QWidget):
             self._timer.stop()
         self.changed.emit()
 
-    def _work(self) -> None:
+    def _work(self, flux: float) -> None:
         try:
-            outcome: object = self._fetch()
+            weather: object = self._fetch()
+            flux = weather.solar_flux
         except Exception as error:  # shown to the user
-            outcome = error
+            weather = error
         try:
-            self._done.emit(outcome)
+            self._done.emit(weather)  # a slow map must not hold back a blackout warning
+            try:
+                found: object = self._fetch_map(flux)
+            except Exception as error:  # shown to the user
+                found = error
+            self._map_done.emit(found)
         except RuntimeError:
             pass  # the window has gone
 
-    def _finished(self, outcome: object) -> None:
-        self._busy = False
-        self.button.setEnabled(True)
-        self.button.setText("Get from NOAA")
+    def _weather_came(self, outcome: object) -> None:
         if isinstance(outcome, SpaceWeather):
             self._weather, self._problem = outcome, ""
         else:
             kept = " The numbers shown are the last ones fetched." if self._weather else ""
             self._problem = f"NOAA could not be read: {outcome}.{kept}"
+        self.show_state()
+
+    def _map_came(self, found: object) -> None:
+        self._busy = False
+        self.button.setEnabled(True)
+        self.button.setText("Get from NOAA")
+        self._map_problem = ""
+        if not isinstance(found, IonosphereMap):
+            self._map_problem = f"The MUF now could not be fetched: {found}."
+        elif found.is_old(self._clock()):
+            self._map_problem = (
+                f"No MUF now: NOAA's newest map is from {found.time:%Y-%m-%d %H:%M} UTC. "
+                "If that is right, check this computer's clock."
+            )
+        else:
+            self.ionosphere.emit(found)
         self.show_state()
 
 

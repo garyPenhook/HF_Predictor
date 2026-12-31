@@ -1,6 +1,6 @@
 # HF Predictor: design plan
 
-Date: 2026-12-31. Status: draft for review. Stages 0 to 2 are built.
+Date: 2026-12-31. Status: draft for review. Stages 0 to 2b are built.
 
 "HF Predictor" is a working name. It is used only in the folder name and the window title until a final name is chosen.
 
@@ -299,8 +299,19 @@ Map jobs, cache, both directions, animation, two projections, export.
 
 A second line on the lower Circuit chart: the usable frequency on this path today, from live measurements of the ionosphere, beside VOACAP's monthly one. It never changes VOACAP's numbers. Like space weather (section 4.5), it is fetched only when asked, shows its own time, and disappears when old.
 
-**First:** find a source whose terms allow use in another program, such as KC2G's maps or the GIRO stations, or ask its owner. Without permission this stage is dropped.
-**Done when:** the source and its terms are written down here; the line agrees with the source's own figures at the same place and time; without internet the Circuit tab works as before.
+**Source:** NOAA's [GloTEC](https://www.swpc.noaa.gov/products/glotec) map, made every 10 minutes from satellite navigation signals. It gives the density and height of the F2 layer every 5 degrees of longitude and 2.5 of latitude. NOAA/NWS information is [in the public domain](https://www.weather.gov/disclaimer) unless noted otherwise, and may be used without charge if NOAA's endorsement is not implied. One map is 2.5 MB. Some maps have a few points marked -999; these get the average of the points around them and count as not measured. The ionosondes of [GIRO](https://giro.uml.edu/didbase/RulesOfTheRoad.html), which KC2G's maps use, are licensed for non-commercial use only, which does not fit a GPL program.
+
+**Method:** [ITU-R P.1240-2](https://www.itu.int/rec/R-REC-P.1240/en) for the frequency and P.1239 for the E layer. The F1 layer is left out. Two hops by the E layer use their real length, as in P.533, not the fixed 2,000 km of P.1240. A hop may not leave below the lowest angle, as in VOACAP. Waves are taken to turn back 1.2 times as high as the layer's peak; this value was chosen so that the number of hops changes at the same distance as in VOACAP.
+
+**Checked on 31 December 2026:**
+
+| Question | Result |
+| --- | --- |
+| Same ionosphere, same MUF as VOACAP? | Yes: nine paths from 1,500 km to the long way round to Tokyo, June and December. Middle ratio 0.98, average difference 6%. Without this check a difference on the chart could be one of method. |
+| Does it match real ionosondes? | At 18 stations within 40 minutes, for 3,000 km: middle ratio 1.01, average difference 14%. It was up to 28% too low in South America, where the MUF was very high. |
+| And VOACAP's monthly value at those stations? | The ionosondes were 12% below it, so conditions were below the month's middle. |
+
+**How it is shown:** a diamond at the time of the map, and a dashed line through the maps fetched in the last day. It comes with the button for space weather. It is hidden after two hours, and when another month is chosen. Where NOAA had no measurements the program says so.
 
 ### Stage 2c: heard lately (Reverse Beacon Network)
 

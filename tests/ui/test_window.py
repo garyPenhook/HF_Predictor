@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QKeyEvent, QWheelEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
+from data.test_glotec import make_map
 from hfpredictor.__main__ import _lock
 from hfpredictor.data.places import Place
 from hfpredictor.data.space_weather import SpaceWeather
@@ -26,7 +27,7 @@ from hfpredictor.model.circuit import (
     Usability,
 )
 from hfpredictor.model.location import Location, parse_grid
-from hfpredictor.ui.charts import Metric
+from hfpredictor.ui.charts import Metric, _live_hour
 from hfpredictor.ui.inputs import Frequencies, Listener, parse_frequencies
 from hfpredictor.ui.location_input import Entry
 from hfpredictor.ui.main_window import MainWindow
@@ -44,6 +45,10 @@ CALM = SpaceWeather(NOW, NOW, 113, 19, 3.0, 0, 0, 0, 0)
 
 def no_internet():
     raise OSError("no internet")
+
+
+def quiet_map(flux):
+    return make_map(NOW)
 
 
 CELL = Cell("2F2", 8.1, 0.9, 10, -110, -160, 50, 0.95, 2.5, 1.5)
@@ -79,7 +84,9 @@ def wait_for(condition, seconds=5):
     deadline = time.monotonic() + seconds
     while not condition():
         if time.monotonic() > deadline:
-            texts = [w.status.text() for w in QApplication.topLevelWidgets() if hasattr(w, "status")]
+            texts = [
+                w.status.text() for w in QApplication.topLevelWidgets() if hasattr(w, "status")
+            ]
             raise AssertionError(f"waited too long; status: {texts}")
         QApplication.processEvents()
         time.sleep(0.002)
@@ -100,7 +107,8 @@ def open_window(app, engine, tmp_path):
             PLACES,
             SettingsStore(tmp_path / "settings.json"),
             tmp_path / "sunspots.json",
-            **{"fetch_weather": no_internet, "clock": lambda: NOW} | options,
+            **{"fetch_weather": no_internet, "fetch_map": quiet_map, "clock": lambda: NOW}
+            | options,
         )
         window._pause.setInterval(1)
         window.show()
@@ -177,7 +185,9 @@ def test_enter_takes_the_first_suggestion(window):
 
 
 def press(widget, key):
-    QApplication.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    QApplication.sendEvent(
+        widget, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+    )
 
 
 @pytest.mark.parametrize("leave", [Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Return])
@@ -352,9 +362,7 @@ def test_engine_failure_is_shown_and_can_be_reported(window, engine, tmp_path, m
     assert window.status.text() == "No prediction. The engine failed (code 2): bad"
     assert window.report_button.isVisible()
     target = tmp_path / "report.zip"
-    monkeypatch.setattr(
-        "hfpredictor.ui.main_window.ask_save_name", lambda *a: str(target)
-    )
+    monkeypatch.setattr("hfpredictor.ui.main_window.ask_save_name", lambda *a: str(target))
     window.report_button.click()
     assert target.stat().st_size > 0
     engine.error = None
@@ -437,7 +445,9 @@ def test_typed_frequencies(text, count):
     assert len(parse_frequencies(text)) == count
 
 
-@pytest.mark.parametrize("text", ["", "abc", "1.8", "50", "nan", "9,65", " ".join(map(str, range(3, 20)))])
+@pytest.mark.parametrize(
+    "text", ["", "abc", "1.8", "50", "nan", "9,65", " ".join(map(str, range(3, 20)))]
+)
 def test_bad_typed_frequencies(text):
     with pytest.raises(ValueError):
         parse_frequencies(text)
@@ -657,7 +667,11 @@ def test_wrong_values_in_settings_are_ignored_one_by_one(open_window, tmp_path):
         "mode": "Morse", "transmit_antenna": {"kind": "LASER"}, "noise": 155, "ground": None,
         "receive_antenna": {"kind": "YAGI", "height_m": "tall"}, "reliability": 10**30,
     }  # fmt: skip
-    content = {"inputs": {"current": current, "other": 3}, "saved": [1, {"name": "x"}], "size": [1, "a"]}
+    content = {
+        "inputs": {"current": current, "other": 3},
+        "saved": [1, {"name": "x"}],
+        "size": [1, "a"],
+    }
     (tmp_path / "settings.json").write_text(json.dumps(content))
     window = open_window()
     assert (window.inputs.noise.value(), window.inputs.power.value()) == (155, 100)
@@ -736,3 +750,180 @@ def test_legend_covers_each_level(window):
     set_path(window)
     wait_for(fresh(window))
     assert all(window.legend[level].text().startswith(level.value) for level in Usability)
+
+
+# MUF now
+
+
+def live_window(open_window, time=NOW, month=12, **options):
+    options = {"fetch_weather": lambda: CALM, "fetch_map": lambda flux: make_map(time)} | options
+    window = open_window(**options)
+    window.inputs.month.setCurrentIndex(month - 1)
+    set_path(window)
+    wait_for(fresh(window))
+    return window
+
+
+def test_muf_now_appears_only_when_asked(open_window):
+    window = live_window(open_window)
+    assert window.muf_chart.live == [] and window.live.text() == ""
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    assert window.live.text().startswith("MUF now")
+    assert "(14:05 UTC)" in window.live.text()
+    assert window._live_swatch.isVisibleTo(window)
+    window.grab()
+
+
+def test_muf_now_goes_with_the_path(open_window):
+    window = live_window(open_window)
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    before = window.muf_chart.live[-1].frequency
+    window.inputs.end.set_location(parse_grid("IO92"), Entry.GRID)
+    assert window.muf_chart.stale and not window.live.isEnabled()
+    wait_for(fresh(window))
+    assert window.muf_chart.live[-1].frequency < before / 2
+    assert window.live.isEnabled()
+
+
+def test_muf_now_vanishes_when_old_or_for_another_month(open_window):
+    clock = [NOW]
+    window = live_window(open_window, clock=lambda: clock[0])
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    window.inputs.month.setCurrentIndex(5)
+    wait_for(fresh(window))
+    assert window.muf_chart.live == [] and window.live.text() == ""
+    window.inputs.month.setCurrentIndex(11)
+    wait_for(fresh(window))
+    assert window.muf_chart.live
+    clock[0] = NOW + timedelta(hours=3)
+    window._clock_moved()
+    assert window.muf_chart.live == [] and window.live.text() == ""
+
+
+def test_muf_now_grows_into_a_line(open_window):
+    times = [NOW - timedelta(minutes=30), NOW - timedelta(minutes=30), NOW]
+    window = live_window(open_window, fetch_map=lambda flux: make_map(times.pop(0)))
+    for left in (2, 1, 0):
+        window.space_weather.button.click()
+        wait_for(lambda left=left: len(times) == left and not window.space_weather._busy)
+    assert len(window.muf_chart.live) == 2  # the same map twice is one point
+    window.grab()
+
+
+def test_a_missing_map_does_not_hide_the_weather(open_window):
+    def fail(flux):
+        raise ValueError("no maps today")
+
+    window = live_window(open_window, fetch_map=fail)
+    window.space_weather.button.click()
+    wait_for(lambda: "no maps today" in window.space_weather.advice.text())
+    assert "Solar flux 113" in window.space_weather.values.text()
+    assert window.live.text() == ""
+
+
+def test_few_measurements_are_mentioned(open_window):
+    window = live_window(open_window, fetch_map=lambda flux: make_map(NOW, quality=0))
+    window.space_weather.button.click()
+    wait_for(lambda: "few measurements" in window.live.text())
+
+
+def test_muf_now_never_changes_the_prediction(open_window, engine):
+    window = live_window(open_window)
+    wait_for(fresh(window))
+    count, muf = len(engine.requests), window.chart.result.muf
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    assert len(engine.requests) == count and window.chart.result.muf == muf
+
+
+def live_points(window, *times):
+    return [replace(window.muf_chart.live[-1], time=time) for time in times]
+
+
+def test_live_values_stay_on_the_chart_and_can_be_hovered(open_window, monkeypatch):
+    window = live_window(open_window)
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    shown = []
+    monkeypatch.setattr(
+        "hfpredictor.ui.charts.QToolTip.showText", lambda where, text, widget: shown.append(text)
+    )
+    chart = window.muf_chart
+    for hour, minute in ((14, 45), (14, 5), (23, 59), (0, 0)):
+        chart.set_live(live_points(window, NOW.replace(hour=hour, minute=minute)))
+        x = chart._x(_live_hour(chart.live[0]))
+        assert x + 7 < chart.width()
+        none, keys = Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
+        point = QPointF(x, 20)
+        chart.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, point, point, none, none, keys))
+        assert f"{hour:02d}:{minute:02d}" in shown[-1]
+
+
+def test_single_earlier_values_are_drawn(open_window):
+    window = live_window(open_window)
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    chart = window.muf_chart
+    now = live_points(window, NOW)
+    chart.set_live(now)
+    alone = chart.grab().toImage()
+    chart.set_live(live_points(window, NOW - timedelta(hours=4)) + now)
+    assert chart.grab().toImage() != alone
+
+
+def test_muf_now_is_not_shown_for_another_year(open_window):
+    window = live_window(open_window)
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    window.inputs.year.setValue(2030)
+    wait_for(fresh(window))
+    assert window.muf_chart.live == []
+
+
+@pytest.mark.parametrize("away", [timedelta(hours=-3), timedelta(days=365)])
+def test_a_map_with_a_wrong_date_is_explained_and_not_kept(open_window, away):
+    times = [NOW + away, NOW]
+    window = live_window(open_window, fetch_map=lambda flux: make_map(times.pop(0)))
+    window.space_weather.button.click()
+    wait_for(lambda: "newest map is from" in window.space_weather.advice.text())
+    assert window.muf_chart.live == []
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    assert "newest map" not in window.space_weather.advice.text()
+
+
+def test_weather_does_not_wait_for_the_map(open_window):
+    go = threading.Event()
+
+    def slow(flux):
+        go.wait(5)
+        return make_map(NOW)
+
+    window = live_window(open_window, fetch_map=slow)
+    window.space_weather.button.click()
+    wait_for(lambda: "Solar flux 113" in window.space_weather.values.text())
+    assert not window.space_weather.button.isEnabled()
+    go.set()
+    wait_for(lambda: window.muf_chart.live and window.space_weather.button.isEnabled())
+
+
+def test_the_map_does_not_need_the_weather(open_window):
+    window = live_window(open_window, fetch_weather=no_internet)
+    window.space_weather.button.click()
+    wait_for(lambda: window.muf_chart.live)
+    assert "no internet" in window.space_weather.advice.text()
+
+
+def test_muf_now_does_not_widen_the_window(open_window):
+    window = live_window(open_window, fetch_map=lambda flux: make_map(NOW, quality=0))
+    before = window.tabs.minimumSizeHint().width()
+    content = window.live.parentWidget()
+    narrow = content.minimumSizeHint().width()
+    window.space_weather.button.click()
+    wait_for(lambda: window.live.text())
+    QApplication.processEvents()
+    assert content.minimumSizeHint().width() <= narrow + 90  # the swatch and one word
+    assert window.tabs.minimumSizeHint().width() == before
