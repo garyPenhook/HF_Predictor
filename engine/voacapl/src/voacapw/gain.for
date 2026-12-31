@@ -83,6 +83,8 @@ c          area coverage antenna
 c          negative beammain is for NON-terminated rhombics
       if(iat.eq.1) ofaz=btrd-abs(beammain(iat))   !  transmitter
       if(iat.eq.2) ofaz=brtd-beammain(iat)   !  receiver
+c hfp: a negative receiver bearing points it at the transmitter
+      if(iat.eq.2 .and. beammain(iat).lt.0.) ofaz=0.
       if(ofaz.lt.0.) ofaz=ofaz+360.
       i=ofaz+1.
       if(i.gt.360) i=1

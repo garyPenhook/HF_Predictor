@@ -169,6 +169,8 @@ ccc         end if
          TLONG=TLONGD*D2R
          TLAT=TLATD*D2R
          call dazel0(tlatd,tlongd,rlatd,rlongd,ztaz,dist)
+c hfp: by the long path the beam goes the other way
+         if(npsl.ne.0) ztaz=amod(ztaz+180.,360.)
          beammain(1)=ztaz       !  set main beam antenna direction
       end if
       do 10 i=1,24
