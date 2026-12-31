@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from engine.compare import differences, map_difference
+from engine.compare import assert_same_map, differences
 from hfpredictor.engine.runner import (
     EngineFailed,
     EngineInstall,
@@ -114,7 +114,7 @@ def test_circuit_matches_references(engine):
 def test_map_matches_reference(engine, kind, name):
     deck = (REFERENCE / f"{name}.voa").read_text(encoding="ascii")
     (result,) = engine.run(EngineJob(kind, deck, check_maps))
-    assert map_difference((REFERENCE / f"{name}.out").read_text(), result) <= 1
+    assert_same_map((REFERENCE / f"{name}.out").read_text(), result)
 
 
 def test_nine_maps_in_one_run(engine):
@@ -136,12 +136,14 @@ def test_nine_maps_in_one_run(engine):
     titles = [text.splitlines()[1] for text in results]
     assert [f"{hour:02d}ut" in title for hour, title in zip(range(2, 20, 2), titles)] == [True] * 9
     # The ninth map is 18 UTC, the same as the stored single map.
-    assert map_difference((REFERENCE / "heard-map.out").read_text(), results[8]) <= 1
+    assert_same_map((REFERENCE / "heard-map.out").read_text(), results[8])
 
 
 def test_long_accented_folder(install, tmp_path):
     """Behaviour 1: the engine fails on a long path; the runner avoids it."""
-    base = tmp_path / ("Jürgen with a long profile name " + "x" * 100)
+    # Over the engine's 128, but the files inside stay under Windows' own 260.
+    name = "Jürgen with a long profile name"
+    base = tmp_path / name.ljust(135 - len(str(tmp_path / "app" / "data")), "x")
     data = base / "app" / "data"
     shutil.copytree(install.data, data, copy_function=shutil.copyfile)
     assert len(str(data)) > 128

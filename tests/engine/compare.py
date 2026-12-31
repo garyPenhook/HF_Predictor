@@ -39,15 +39,15 @@ def differences(expected: str, actual: str) -> tuple[int, float]:
     return count, largest
 
 
-def map_difference(expected: str, actual: str) -> int:
-    """Return the largest map difference, in units of the last printed digit.
+def map_differences(expected: str, actual: str) -> list[tuple[int, str]]:
+    """List each differing map value: its size in units of the last digit, and where.
 
     Map values can touch their neighbours, so fields are taken by position.
     """
     first, second = expected.splitlines(), actual.splitlines()
     if len(first) != len(second):
         raise AssertionError(f"{len(first)} rows expected, got {len(second)}")
-    worst = 0
+    found = []
     for one, two in zip(first[1:], second[1:]):  # the first line names the build
         if len(one) != len(two):
             raise AssertionError(f"Row lengths differ:\n{one}\n{two}")
@@ -58,5 +58,10 @@ def map_difference(expected: str, actual: str) -> int:
                     units = abs(int(left.replace(".", "")) - int(right.replace(".", "")))
                 except ValueError:
                     raise AssertionError(f"Rows differ:\n{one}\n{two}") from None
-                worst = max(worst, units)
-    return worst
+                found.append((units, f"point {one[:26]} column {start}: {left} {right}"))
+    return found
+
+
+def assert_same_map(expected: str, actual: str) -> None:
+    found = map_differences(expected, actual)
+    assert max((units for units, _ in found), default=0) <= 1, found
