@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # A Linux package runs only on systems at least as new as this one.
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -42,6 +43,13 @@ jobs:
       - name: Build the package and start it (Windows)
         if: runner.os == 'Windows'
         run: python packaging/build_package.py --test --archive
+      - name: Check that the package runs on Ubuntu 24.04 (glibc 2.39) and later
+        if: runner.os == 'Linux'
+        run: |
+          newest=$(find dist/hf-predictor -type f -exec objdump -T {} + 2>/dev/null \
+            | grep -o 'GLIBC_2\.[0-9]*' | sort -Vu | tail -1)
+          echo "Needs $newest"
+          [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -1)" = GLIBC_2.39 ]
       - uses: actions/upload-artifact@v7
         with:
           name: hf-predictor-${{ runner.os }}

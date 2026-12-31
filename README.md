@@ -19,7 +19,7 @@ Each end of the path can be a place (country, call sign prefix, city or broadcas
 
 ## Download
 
-Test versions are on the [releases page](https://github.com/garyPenhook/HF_Predictor/releases). Unpack the file and start `hf-predictor` (Linux) or `hf-predictor.exe` (Windows) in its folder. Nothing else needs to be installed. The Linux package needs a system about as new as Ubuntu 24.04. The Windows program is not signed, so Windows may warn about it.
+Test versions are on the [releases page](https://github.com/garyPenhook/HF_Predictor/releases). Unpack the file and start `hf-predictor` (Linux) or `hf-predictor.exe` (Windows) in its folder. Nothing else needs to be installed. The Linux package needs Ubuntu 24.04 or a system at least as new (glibc 2.39). The Windows program is not signed, so Windows may warn about it.
 
 ## Licence
 
