@@ -56,5 +56,3 @@ PYTHONPATH=src python3 -m hfpredictor
 ```
 
 `packaging/build_package.py --test --archive` makes a package that needs no Python or Fortran, using PyInstaller, and checks that it starts. A Linux package needs a system at least as new as the one it was built on. `packaging/build_installers.py` then makes the installers: the `.deb` and AppImage on Linux, or the setup program on Windows, where it needs Inno Setup 6.
-
-Tests for an engine that has not been built are skipped, and pytest says so with `-rs`. The first Windows test on Linux creates a private Wine folder in `build/wine` (about 1.7 GB). It can be deleted at any time.
