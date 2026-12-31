@@ -1,0 +1,5 @@
+# Engine files and stored results are used byte for byte, some with CRLF endings.
+engine/voacapl/** -text
+engine/data/** -text
+engine/coeffs/** -text
+tests/engine/reference/** -text

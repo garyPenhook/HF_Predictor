@@ -1,0 +1,62 @@
+"""Compare engine outputs value by value."""
+
+from itertools import accumulate, pairwise
+
+# Column widths of a map row, from outarea.for: 2i3, 2f10.4, 24a6
+MAP_FIELDS = list(pairwise(accumulate([0, 3, 3, 10, 10] + [6] * 24)))
+
+
+def rows(text: str) -> list[list[str]]:
+    """Split into fields, leaving out lines that name the build or the antenna files."""
+    return [
+        line.replace("\\", "/").lower().split()
+        for line in text.splitlines()
+        if line.strip() and "VOACAP" not in line and "ANTENNA" not in line
+    ]
+
+
+def differences(expected: str, actual: str) -> tuple[int, float]:
+    """Return the number of differing rows and the largest numeric difference.
+
+    Anything that differs in shape or in a word is an infinite difference.
+    """
+    first, second = rows(expected), rows(actual)
+    if len(first) != len(second):
+        return abs(len(first) - len(second)), float("inf")
+    count, largest = 0, 0.0
+    for one, two in zip(first, second):
+        if one == two:
+            continue
+        count += 1
+        if len(one) != len(two):
+            return count, float("inf")
+        for left, right in zip(one, two):
+            if left != right:
+                try:
+                    largest = max(largest, abs(float(left) - float(right)))
+                except ValueError:
+                    return count, float("inf")
+    return count, largest
+
+
+def map_difference(expected: str, actual: str) -> int:
+    """Return the largest map difference, in units of the last printed digit.
+
+    Map values can touch their neighbours, so fields are taken by position.
+    """
+    first, second = expected.splitlines(), actual.splitlines()
+    if len(first) != len(second):
+        raise AssertionError(f"{len(first)} rows expected, got {len(second)}")
+    worst = 0
+    for one, two in zip(first[1:], second[1:]):  # the first line names the build
+        if len(one) != len(two):
+            raise AssertionError(f"Row lengths differ:\n{one}\n{two}")
+        for start, end in MAP_FIELDS:
+            left, right = one[start:end], two[start:end]
+            if left != right:
+                try:
+                    units = abs(int(left.replace(".", "")) - int(right.replace(".", "")))
+                except ValueError:
+                    raise AssertionError(f"Rows differ:\n{one}\n{two}") from None
+                worst = max(worst, units)
+    return worst

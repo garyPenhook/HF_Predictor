@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hf-predictor"
+version = "0.0.1"
+description = "HF propagation prediction for hams and shortwave listeners, using VOACAP"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hfpredictor"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
