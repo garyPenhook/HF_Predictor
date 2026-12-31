@@ -1,0 +1,43 @@
+# Copies the packages of a finished test run into a draft release, without
+# building them again. Publishing the draft stays a separate, manual step.
+name: Fill draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release, such as v0.1.0
+        required: true
+      run:
+        description: Number of the passed test run
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  fill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - name: Check the run and the draft
+        run: |
+          test "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = success
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          commit=$(gh run view "$RUN" --json headSha --jq .headSha)
+          test "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" = "$commit"
+      - name: Copy the packages
+        run: |
+          gh run download "$RUN" -n hf-predictor-Linux -D linux
+          gh run download "$RUN" -n hf-predictor-Windows -D windows
+          version=${TAG#v}
+          mv linux/hf-predictor-linux.tar.gz "hf-predictor-$version-linux.tar.gz"
+          mv windows/hf-predictor-windows.zip "hf-predictor-$version-windows.zip"
+          sha256sum hf-predictor-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" hf-predictor-* SHA256SUMS.txt --clobber
