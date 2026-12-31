@@ -1,6 +1,6 @@
 # HF Predictor: design plan
 
-Date: 2026-12-31. Status: draft for review. Stages 0 to 2c are built.
+Date: 2026-12-31. Status: draft for review. Stages 0 to 3 are built.
 
 "HF Predictor" is a working name. It is used only in the folder name and the window title until a final name is chosen.
 
@@ -121,7 +121,9 @@ One resizable window. The left panel holds the inputs. The right side has three 
 
 - A table of up to 18 named paths against bands for one hour, coloured in the same way as the Circuit chart.
 - Each path can have its own antennas, power and frequencies.
-- It follows the clock by default. A slider looks ahead for planning.
+- A path is a copy of what is on the left when "Add path" is pressed. The month and sunspots are shared by the whole group and stay those on the left. Opening a path puts it in the Circuit tab.
+- It follows the clock by default. A slider looks ahead for planning, up to 23 hours. The hour chosen stays until it arrives, and then the chart follows the clock again.
+- A path that fails says so in its row; the others are still shown.
 - Groups can be saved, loaded and copied. There is no limit on the number of saved groups.
 
 ### 4.4 Settings
@@ -350,6 +352,7 @@ The order is right: the better the prediction, the more was heard. The numbers a
 
 Up to 18 paths, clock following, look-ahead, saved groups.
 **Done when:** a full 18-path group recalculates in under two seconds on this PC.
+**Measured:** 0.94 and 0.98 s for 18 paths of 9 bands, 24 hours each.
 
 ### Stage 4: release 1.0
 

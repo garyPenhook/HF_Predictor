@@ -7,7 +7,7 @@ import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from hfpredictor.data.download import download
@@ -51,7 +51,7 @@ def update_sunspots(updated: Path, fetch: Callable[[], bytes] | None = None) -> 
         raise ValueError("The sunspot file has an unexpected layout") from None
     content = {
         "source": "NOAA Space Weather Prediction Center",
-        "retrieved": date.today().isoformat(),
+        "retrieved": datetime.now(UTC).date().isoformat(),
         "values": values,
     }
     table = _check(content)

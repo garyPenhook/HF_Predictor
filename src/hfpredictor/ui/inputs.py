@@ -214,15 +214,13 @@ class InputPanel(QWidget):
         if start is None or end is None:
             which = self.start if start is None else self.end
             raise ValueError(f'"{which.title.text()}" needs a location')
-        sunspots = self._sunspot_number()
-        if sunspots is None:
-            raise ValueError("There is no predicted sunspot number for this month. Type one")
+        month, year, sunspots = self.month_and_sunspots()
         return CircuitRequest(
             transmitter=start,
             receiver=end,
-            month=self.month.currentIndex() + 1,
-            year=self.year.value(),
-            sunspots=round(sunspots * self.scale.currentData()),
+            month=month,
+            year=year,
+            sunspots=sunspots,
             bands=self.chosen_bands(),
             transmit_antenna=self.transmit_antenna.antenna(),
             receive_antenna=self.receive_antenna.antenna(),
@@ -257,9 +255,7 @@ class InputPanel(QWidget):
         station = own.location()
         if station is None:
             raise ValueError(f'"{own.title.text()}" needs a location')
-        sunspots = self._sunspot_number()
-        if sunspots is None:
-            raise ValueError("There is no predicted sunspot number for this month. Type one")
+        month, _, sunspots = self.month_and_sunspots()
         heard = direction is Direction.HEARD
         transmit, receive = self.transmit_antenna.antenna(), self.receive_antenna.antenna()
         mine = transmit if heard else receive
@@ -278,8 +274,8 @@ class InputPanel(QWidget):
             station=Location(station.latitude, station.longitude),
             hour=hour,
             band=band,
-            month=self.month.currentIndex() + 1,
-            sunspots=round(sunspots * self.scale.currentData()),
+            month=month,
+            sunspots=sunspots,
             transmit_antenna=transmit,
             receive_antenna=receive,
             power_kw=self.power.value() / 1000,
@@ -292,13 +288,15 @@ class InputPanel(QWidget):
         )
 
     def chosen_bands(self) -> tuple[Band, ...]:
-        match self.bands.currentData():
-            case Frequencies.HAM:
-                return HAM_BANDS
-            case Frequencies.BROADCAST:
-                return BROADCAST_BANDS
-            case _:
-                return parse_frequencies(self.typed_bands.text())
+        return _bands(self.bands.currentData(), self.typed_bands.text())
+
+    def month_and_sunspots(self) -> tuple[int, int, int]:
+        """Month, year and sunspots used. Raises ValueError with what is missing."""
+        sunspots = self._sunspot_number()
+        if sunspots is None:
+            raise ValueError("There is no predicted sunspot number for this month. Type one")
+        used = round(sunspots * self.scale.currentData())
+        return self.month.currentIndex() + 1, self.year.value(), used
 
     def _sunspot_number(self) -> float | None:
         if self.predicted.isChecked():
@@ -348,15 +346,17 @@ class InputPanel(QWidget):
 
     def set_listener(self, listener: Listener) -> None:
         """Change between ham and SWL. Each keeps its own inputs."""
-        if listener is self.listener:
-            return
+        if listener is not self.listener:
+            self._change_listener(listener)
+            self._input_changed()
+
+    def _change_listener(self, listener: Listener) -> None:
         leaving, state = self._current_state(), self._other_state
         if not state:
             state = self._first_state(listener)
         self.listener = listener
         self._apply_state(state)
         self._other_state = leaving
-        self._input_changed()
 
     def _first_state(self, listener: Listener) -> dict:
         """Usual values, with your own location moved to your end of the path."""
@@ -378,6 +378,22 @@ class InputPanel(QWidget):
         return state
 
     # Keeping
+
+    def path_state(self) -> dict:
+        """The path and its station, without the month and sunspots."""
+        state = self._current_state()
+        del state["scale"]
+        return state | {"listener": self.listener.name}
+
+    def open_path(self, state: dict) -> None:
+        """Take over a path that `path_state` gave."""
+        ham = state.get("listener") != Listener.SWL.name
+        listener = Listener.HAM if ham else Listener.SWL
+        scale = self.scale.currentText()  # shared by all paths, so it stays
+        if listener is not self.listener:
+            self._change_listener(listener)
+        self._apply_state(state | {"scale": scale})
+        self._input_changed()
 
     def state(self) -> dict:
         return {
@@ -453,6 +469,40 @@ class InputPanel(QWidget):
             self._loading = False
 
 
+def _bands(choice: Frequencies, typed: str) -> tuple[Band, ...]:
+    match choice:
+        case Frequencies.HAM:
+            return HAM_BANDS
+        case Frequencies.BROADCAST:
+            return BROADCAST_BANDS
+        case _:
+            return parse_frequencies(typed)
+
+
+def request_from_state(state: dict, month: int, year: int, sunspots: int) -> CircuitRequest:
+    """What the panel would ask for with this `path_state`.
+
+    Raises ValueError, TypeError, KeyError or AttributeError for a damaged one.
+    """
+    return CircuitRequest(
+        transmitter=location_from_state(state["start"]),
+        receiver=location_from_state(state["end"]),
+        month=month,
+        year=year,
+        sunspots=sunspots,
+        bands=_bands(Frequencies[state["bands"]], state["typed_bands"]),
+        transmit_antenna=_antenna_from_state(state["transmit_antenna"]),
+        receive_antenna=_antenna_from_state(state["receive_antenna"]),
+        power_kw=state["power"] / 1000,
+        required_snr=state["required_snr"],
+        noise=state["noise"],
+        minimum_angle=state["minimum_angle"],
+        required_reliability=state["reliability"],
+        long_path=bool(state["long_path"]),
+        ground=Ground[state["ground"]],
+    )
+
+
 def location_to_state(location: Location) -> dict:
     return {"name": location.name, "lat": location.latitude, "lon": location.longitude}
 
@@ -477,5 +527,9 @@ def _antenna_state(antenna: Antenna) -> dict:
     return vars(antenna) | {"kind": antenna.kind.name}
 
 
+def _antenna_from_state(state: dict) -> Antenna:
+    return Antenna(**state | {"kind": AntennaKind[state["kind"]]})
+
+
 def _restore_antenna(box: AntennaInput, state: dict) -> None:
-    box.set_antenna(Antenna(**state | {"kind": AntennaKind[state["kind"]]}))
+    box.set_antenna(_antenna_from_state(state))

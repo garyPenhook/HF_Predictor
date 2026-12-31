@@ -160,6 +160,12 @@ class BandChart(_HourChart):
         request = self.result.request
         small = self._small()
         painter.setFont(small)
+        painter.setPen(theme.soft_ink)
+        painter.drawText(
+            QRectF(4, 19, LEFT - 12, 16),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+            "UTC",
+        )
         for hour in range(24):
             x, width = LEFT + hour * self.column_width(), self.column_width() - self.GAP
             is_now = hour == self.now_hour
@@ -359,7 +365,7 @@ class MufChart(_HourChart):
         live = ""
         for point in self.live:
             if round(_live_hour(point)) == hour:  # the column it is drawn in
-                live = f"MUF {point.frequency:.1f} MHz (live, {point.time:%Y-%m-%d %H:%M})\n"
+                live = f"MUF {point.frequency:.1f} MHz (live, {point.time:%Y-%m-%d %H:%M} UTC)\n"
         QToolTip.showText(
             event.globalPosition().toPoint(),
             f"{hour:02d} UTC\nMUF {self.result.muf[hour]:.1f} MHz (month)\n{live}Best band: {best}",

@@ -38,6 +38,7 @@ from hfpredictor.service.predictor import Answer, LatestOnly
 from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
 from hfpredictor.ui.choice_button import ChoiceButton
 from hfpredictor.ui.coverage_tab import CoverageTab, MapWork
+from hfpredictor.ui.group_tab import GroupTab
 from hfpredictor.ui.heard_bar import HeardBar
 from hfpredictor.ui.inputs import (
     InputPanel,
@@ -92,6 +93,8 @@ class MainWindow(QMainWindow):
         self._ionosphere: list[IonosphereMap] = []  # the last day, oldest first
         self.heard = HeardBar(heard, clock) if heard is not None else None
         self.coverage: CoverageTab | None = None
+        self._workers = max(1, (os.cpu_count() or 2) - 1)
+        self.group = GroupTab(self.inputs, work, self._workers)
         self._arrange(map_work)
 
         self._service = LatestOnly(work, self._answered.emit)
@@ -113,14 +116,16 @@ class MainWindow(QMainWindow):
             self.heard.changed.connect(self._show_heard)
         if self.coverage is not None:
             self.coverage.changed.connect(self._save_pause.start)
+        self.group.changed.connect(self._save_pause.start)
+        self.group.opened.connect(self._open_path)
         self.chart.selected.connect(lambda hour, band: self._show_selection())
 
         if isinstance(state.get("inputs"), dict):
             self.inputs.restore(state["inputs"])
         if self.coverage is not None:
             self.coverage.restore(state.get("coverage"))
-        swl = self.inputs.listener is Listener.SWL
-        (self.swl_button if swl else self.ham_button).setChecked(True)
+        self.group.restore(state.get("groups"))
+        self._show_listener()
         self.resize(1180, 780)
         if isinstance(state.get("size"), list) and len(state["size"]) == 2:
             width, height = state["size"]
@@ -169,8 +174,9 @@ class MainWindow(QMainWindow):
         circuit.widget().setAutoFillBackground(False)
         self.tabs.addTab(circuit, "Circuit")
         if map_work is not None:
-            self.coverage = CoverageTab(self.inputs, map_work, max(1, (os.cpu_count() or 2) - 1))
+            self.coverage = CoverageTab(self.inputs, map_work, self._workers)
             self.tabs.addTab(self.coverage, "Coverage map")
+        self.tabs.addTab(self.group, "Group chart")
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self.tabs)
@@ -283,6 +289,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.muf_chart, 1)
         layout.addLayout(numbers)
         return tab
+
+    def _show_listener(self) -> None:
+        swl = self.inputs.listener is Listener.SWL
+        (self.swl_button if swl else self.ham_button).setChecked(True)
+
+    def _open_path(self, state: dict) -> None:
+        """A path of the group chart, to look at closely."""
+        self.inputs.open_path(state)
+        self._show_listener()
+        self.tabs.setCurrentIndex(0)
 
     # Predicting
 
@@ -442,6 +458,7 @@ class MainWindow(QMainWindow):
             self._show_heard()
         if self.coverage is not None:
             self.coverage.set_now(hour)
+        self.group.set_now(now)
         self._show_selection()
 
     def _save_report(self) -> None:
@@ -493,6 +510,7 @@ class MainWindow(QMainWindow):
                     "inputs": self.inputs.state(),
                     "saved": [location_to_state(place) for place in self.saved.own],
                     "coverage": self.coverage.state() if self.coverage else None,
+                    "groups": self.group.state(),
                     "space_weather": self.space_weather.keep.isChecked(),
                     "size": [self.width(), self.height()],
                 }
@@ -507,6 +525,7 @@ class MainWindow(QMainWindow):
         self._save()
         if self.coverage is not None:
             self.coverage.close_service()
+        self.group.close_service()
         self._service.close()
         super().closeEvent(event)
 

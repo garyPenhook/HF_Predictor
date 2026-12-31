@@ -104,4 +104,4 @@ class HeardBar(QWidget):
 
 
 def _dates(days: list[HeardDay]) -> str:
-    return ", ".join(f"{found.day:%m-%d}" for found in days)
+    return ", ".join(f"{found.day:%m-%d}" for found in days) + " UTC"

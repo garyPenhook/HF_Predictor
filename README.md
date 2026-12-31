@@ -11,7 +11,7 @@
 
 Shows when and where shortwave radio paths open, for hams and shortwave listeners, on Windows and Linux. Predictions come from VOACAP.
 
-**Status:** stage 2 of the [design](docs/DESIGN.md). The Circuit tab shows which bands open at which hour between two places. The Coverage map shows where in the world you are heard, or what you can hear, hour by hour or band by band.
+**Status:** stage 3 of the [design](docs/DESIGN.md). The Circuit tab shows which bands open at which hour between two places. The Coverage map shows where in the world you are heard, or what you can hear, hour by hour or band by band. The Group chart shows up to 18 paths at one hour.
 
 Each end of the path can be a place (country, call sign prefix, city or broadcast site), a grid square of 2, 4 or 6 characters, or coordinates. Any location can be saved under a name.
 
@@ -23,7 +23,11 @@ A line at the top can show today's space weather from NOAA: solar flux, A and K 
 
 ![The Coverage map, showing where a station in London is heard on 20 m](docs/images/coverage.png)
 
+![The Group chart, showing 18 paths from Connecticut by band](docs/images/group.png)
+
 Click the map to choose the other end of the path. A map can be saved as a picture, or a whole day as an animation.
+
+Each path in a group keeps its own antennas, power, mode and bands. The chart follows the clock, or looks up to 23 hours ahead. Groups can be saved, renamed and copied. All times in the program are UTC.
 
 ## Download
 

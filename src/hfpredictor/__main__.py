@@ -111,12 +111,18 @@ def _self_test(app: QApplication, window: MainWindow, folder: Path) -> int:
     def look() -> None:
         if window.chart.result is not None and not window.chart.stale:
             coverage = window.coverage
-            if window.tabs.currentWidget() is not coverage:
+            if window.tabs.currentWidget() is window.group:
+                rows = window.group.chart.rows
+                if rows and rows[0].result is not None:
+                    window.grab().save(str(folder / "group.png"))
+                    app.exit(0)
+            elif window.tabs.currentWidget() is not coverage:
                 window.grab().save(str(folder / "circuit.png"))
                 window.tabs.setCurrentWidget(coverage)
             elif coverage.map.result is not None and not coverage.map.stale:
                 window.grab().save(str(folder / "map.png"))
-                app.exit(0)
+                window.group.add_path()
+                window.tabs.setCurrentWidget(window.group)
 
     check.timeout.connect(look)
     check.start()
