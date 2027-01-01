@@ -33,7 +33,7 @@ from hfpredictor.data.space_weather import SpaceWeather, fetch_space_weather
 from hfpredictor.data.sunspots import SunspotTable, load_sunspots, update_sunspots
 from hfpredictor.engine.runner import EngineError
 from hfpredictor.model.circuit import CircuitRequest, CircuitResult, Usability
-from hfpredictor.model.location import Location, format_coordinates
+from hfpredictor.model.location import Location, place_name
 from hfpredictor.model.muf_now import muf_now
 from hfpredictor.service.predictor import Answer, LatestOnly
 from hfpredictor.ui.charts import BandChart, Metric, MufChart, Swatch, too_weak
@@ -414,7 +414,7 @@ class MainWindow(QMainWindow):
         result = self.chart.result
         request = result.request
         path = "long path" if request.long_path else "short path"
-        self.heading.setText(f"{_name(request.transmitter)} → {_name(request.receiver)}")
+        self.heading.setText(f"{place_name(request.transmitter)} → {place_name(request.receiver)}")
         self.details.setText(
             f"Monthly median prediction, {calendar.month_name[request.month]} {request.year}. "
             f"{result.distance_km:,.0f} km ({result.distance_km / 1.609344:,.0f} miles), {path}. "
@@ -550,10 +550,6 @@ class MainWindow(QMainWindow):
         self.group.close_service()
         self._service.close()
         super().closeEvent(event)
-
-
-def _name(location: Location) -> str:
-    return location.name or format_coordinates(location)
 
 
 def _saved_locations(saved: object) -> list[Location]:

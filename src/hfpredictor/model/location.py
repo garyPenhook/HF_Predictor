@@ -123,3 +123,7 @@ def initial_bearing(start: Location, end: Location, long_path: bool) -> float:
     x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(turn)
     # Rounded here so that 359.96 becomes 0.0 and not 360.0.
     return round(math.degrees(math.atan2(y, x)) + (180 if long_path else 0), 1) % 360
+
+
+def place_name(location: Location) -> str:
+    return location.name or format_coordinates(location)

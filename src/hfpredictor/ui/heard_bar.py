@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from hfpredictor.data.heard import KEEP_DAYS, Heard, HeardDay, HeardStore, covers, utc_day
 from hfpredictor.model.circuit import CircuitRequest
+from hfpredictor.model.location import place_name
 
 BUTTON = "Get heard reports"
 
@@ -97,10 +98,25 @@ class HeardBar(QWidget):
                 )
             else:
                 text = (
-                    f"No reports between these areas ({_dates(days)}). That does not mean closed."
+                    f"No reports between these areas ({_dates(days)}){_why(heard, request)}. "
+                    "That does not mean closed."
                 )
         self.text.setText(text + self._problem)
         return heard
+
+
+def _why(heard: Heard, request: CircuitRequest) -> str:
+    """The reason for no reports, if it is that nobody was there to hear any."""
+    if not heard.remote:
+        return ""
+    if len(heard.remote) > 1:
+        return ": no receiver near either end"
+    ((end, km, grid),) = heard.remote
+    place = (request.transmitter, request.receiver)[end]
+    return (
+        f": no receiver near {place_name(place)}, the nearest is {km:,.0f} km "
+        f"({km / 1.609344:,.0f} miles) away in {grid}"
+    )
 
 
 def _dates(days: list[HeardDay]) -> str:

@@ -72,6 +72,25 @@ def test_marks_go_with_the_path(heard_window):
     assert window.chart.heard is None and "too near" in window.heard.text.text()
 
 
+@pytest.mark.parametrize("swl", [False, True])
+def test_a_path_without_receivers_is_explained(heard_window, swl):
+    window = heard_window()
+    get(window)
+    if swl:  # there the ends have other titles
+        window.swl_button.click()
+        window.inputs.bands.setCurrentIndex(0)
+    window.inputs.start.set_location(MUNICH)
+    window.inputs.end.set_location(parse_grid("QF56"))
+    wait_for(fresh(window))
+    text = window.heard.text.text()
+    place = window.heading.text().split(" → ")[1]
+    assert f"no receiver near {place}, the nearest is 16," in text
+    assert "miles) away in JN58" in text and "does not mean closed" in text
+    window.inputs.start.set_location(parse_grid("PM95"))
+    wait_for(fresh(window))
+    assert "no receiver near either end" in window.heard.text.text()
+
+
 def test_not_for_another_month_or_the_long_path(heard_window):
     window = heard_window()
     get(window)

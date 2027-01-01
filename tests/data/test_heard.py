@@ -253,6 +253,15 @@ def test_call_areas(country, call, area):
     assert _area(country, call) == area
 
 
+def test_ends_without_a_receiver_are_told(store):
+    rows = americans(13)  # heard in Germany only, so there is no receiver near Boston
+    assert on_path(store, *rows).remote == ()  # there are reports, so nothing to explain
+    ((end, km, grid),) = on_path(store, *rows, bands=BROADCAST_BANDS).remote
+    assert (end, grid) == (0, "JN58") and 6000 < km < 6500
+    sydney, tokyo = parse_grid("QF56"), parse_grid("PM95")
+    assert [end for end, *_ in on_path(store, *rows, one=sydney, other=tokyo).remote] == [0, 1]
+
+
 def test_only_morse_counts(store):
     rows = [row("W1CCC", "DL5XYZ", "DL", 14, mode="RTTY")] * 2
     assert on_path(store, *rows).counts == {}

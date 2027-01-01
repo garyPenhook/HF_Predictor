@@ -116,6 +116,11 @@ class HeardDay:
             found[area].append((grid, band, hour, senders))
         return dict(found)
 
+    @cached_property
+    def receivers(self) -> frozenset[str]:
+        """The grid squares of the receivers that reported anything."""
+        return frozenset(grid for grid, *_ in self.senders)
+
 
 @dataclass(frozen=True)
 class Heard:
@@ -123,6 +128,9 @@ class Heard:
 
     days: tuple[date, ...]
     counts: dict[tuple[int, int], int]  # by hour and band number; never zero
+    # If nothing was heard: each end (0 or 1) without a receiver near it, and how
+    # many km away the nearest one is, and its grid square.
+    remote: tuple[tuple[int, float, str], ...] = ()
 
 
 def read_receivers(page: bytes) -> dict[str, str]:
@@ -300,7 +308,20 @@ class HeardStore:
             }
             for cell in heard:
                 counts[cell] += 1
-        return Heard(tuple(day.day for day in days), dict(counts))
+        remote = () if counts else tuple(_remote(days, (one, other), reach))
+        return Heard(tuple(day.day for day in days), dict(counts), remote)
+
+
+def _remote(
+    days: Iterable[HeardDay], ends: Iterable[Location], reach: float
+) -> Iterable[tuple[int, float, str]]:
+    """The ends with no receiver within reach, and the nearest receiver to each."""
+    grids = sorted(frozenset().union(*(day.receivers for day in days)))
+    for number, end in enumerate(ends):
+        away = ((distance_km(place, end), grid) for grid in grids if (place := parse_grid(grid)))
+        nearest = min(away, default=None)
+        if nearest is not None and nearest[0] > reach:
+            yield number, *nearest
 
 
 class _Near:
