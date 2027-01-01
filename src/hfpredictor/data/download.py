@@ -5,6 +5,8 @@ import os
 import ssl
 import urllib.request
 
+from hfpredictor.data.connect import HTTPSHandler
+
 _BUNDLES = (
     "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu, Arch
     "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # Fedora
@@ -26,7 +28,8 @@ def download(url: str, last_bytes: int = 0, max_bytes: int = _MAX_BYTES) -> byte
         headers["Range"] = f"bytes=-{last_bytes}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=15, context=_certificates()) as reply:
+        opener = urllib.request.build_opener(HTTPSHandler(context=_certificates()))
+        with opener.open(request, timeout=15) as reply:
             content = reply.read(max_bytes + 1)
     except http.client.HTTPException as error:  # such as a connection that broke off
         raise OSError(f"the download failed: {error!r}") from error

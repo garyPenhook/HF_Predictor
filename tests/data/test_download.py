@@ -26,11 +26,11 @@ class Reply:
 def answer(monkeypatch, content):
     asked = []
 
-    def urlopen(request, **options):
+    def answered(self, request, **options):
         asked.append(request)
         return Reply(content)
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(module.urllib.request.OpenerDirector, "open", answered)
     return asked
 
 
