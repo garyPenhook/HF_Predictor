@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         state = store.load()
 
         self.saved = SavedPlaces(places, _saved_locations(state.get("saved")))
-        self.inputs = InputPanel(self.saved, load_sunspots(sunspot_file))
+        self.inputs = InputPanel(self.saved, load_sunspots(sunspot_file), clock)
         self.chart = BandChart()
         self.muf_chart = MufChart()
         self.space_weather = SpaceWeatherBar(clock, fetch_weather, fetch_map)

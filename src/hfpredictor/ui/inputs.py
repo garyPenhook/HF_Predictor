@@ -3,8 +3,9 @@
 import calendar
 import enum
 import re
+from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
@@ -71,7 +72,9 @@ class InputPanel(QWidget):
     changed = Signal()
     update_sunspots = Signal()
 
-    def __init__(self, saved: SavedPlaces, sunspots: SunspotTable):
+    def __init__(
+        self, saved: SavedPlaces, sunspots: SunspotTable, clock: Callable[[], datetime]
+    ):
         super().__init__()
         self._sunspots = sunspots
         self._loading = False
@@ -85,7 +88,7 @@ class InputPanel(QWidget):
         self.path.addItem("Short path", False)
         self.path.addItem("Long path", True)
 
-        now = datetime.now(UTC)
+        now = clock()
         self.month = QComboBox()
         self.month.addItems(list(calendar.month_name)[1:])
         self.month.setCurrentIndex(now.month - 1)

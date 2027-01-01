@@ -272,6 +272,11 @@ def test_saved_places_come_first_in_both_ends(window):
 # Predicting
 
 
+def test_the_month_starts_at_the_windows_own_clock(open_window):
+    window = open_window(clock=lambda: datetime(2031, 3, 1, tzinfo=UTC))
+    assert (window.inputs.month.currentText(), window.inputs.year.value()) == ("March", 2031)
+
+
 def test_prediction_appears(window, engine):
     assert "needs a location" not in window.heading.text()
     set_path(window)
