@@ -52,6 +52,8 @@ def test_nothing_is_fetched_until_asked(heard_window):
 
 def test_marks_change_the_picture_only_where_heard(heard_window):
     window = heard_window()
+    # The text below the chart grows a line with the reports, which would make the chart lower.
+    window.chart.setFixedSize(window.chart.size())
     before = window.chart.grab().toImage()
     get(window)
     after = window.chart.grab().toImage()
