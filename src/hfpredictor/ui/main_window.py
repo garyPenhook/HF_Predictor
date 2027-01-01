@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hfpredictor import __version__
 from hfpredictor.data.glotec import IonosphereMap, fetch_ionosphere
 from hfpredictor.data.heard import HeardStore
 from hfpredictor.data.places import Place
@@ -181,7 +182,13 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.group, "Group chart")
         self.guide_button = QPushButton("Guide")
         self.guide_button.clicked.connect(self._show_guide)
-        self.tabs.setCornerWidget(self.guide_button)
+        self.version = QLabel(f"Version {__version__}")
+        corner = QWidget()
+        beside = QHBoxLayout(corner)
+        beside.setContentsMargins(0, 0, 0, 0)
+        beside.addWidget(self.version)
+        beside.addWidget(self.guide_button)
+        self.tabs.setCornerWidget(corner)
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self.tabs)

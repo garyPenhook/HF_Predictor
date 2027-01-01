@@ -13,6 +13,7 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from data.test_glotec import make_map
+from hfpredictor import __version__
 from hfpredictor.__main__ import _lock
 from hfpredictor.data.places import Place
 from hfpredictor.data.space_weather import SpaceWeather
@@ -267,6 +268,11 @@ def test_saved_places_come_first_in_both_ends(window):
         assert "Aberdeen shack, saved" in end._model.stringList()
     window.saved.forget("Aberdeen shack")
     assert window.saved.own == []
+
+
+def test_the_version_is_in_view(window):
+    assert window.version.isVisible()
+    assert window.version.text() == f"Version {__version__}"
 
 
 # Predicting

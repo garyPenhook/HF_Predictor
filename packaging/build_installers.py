@@ -12,14 +12,16 @@ import os
 import shutil
 import subprocess
 import sys
-import tomllib
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from hfpredictor import __version__ as VERSION  # noqa: E402
+
 PACKAGE = ROOT / "dist" / "hf-predictor"
 WORK = ROOT / "build" / "installers"
-VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 TOOLS = {
     "appimagetool": (
         "https://github.com/AppImage/appimagetool/releases/download/1.9.1/"
